@@ -200,6 +200,8 @@ class GmBridge(
 
     fun startPairing() {
         pairingJob?.cancel()
+        // At once, so the caller can start BridgeService: it runs while pairing is under way.
+        _state.value = BridgeState.Pairing(null)
         pairingJob = scope.launch {
             lifecycle.withLock {
                 client?.close()
@@ -240,7 +242,8 @@ class GmBridge(
         val previous = client.takeIf { differentPhone && (_state.value as? BridgeState.Pairing)?.google == true }
         if (!differentPhone) askedPhones = emptySet()
         pairingJob?.cancel()
-        if (previous != null) _state.value = BridgeState.Pairing(google = true)
+        // At once, so the caller can start BridgeService, and a different phone's request drops the old emoji.
+        _state.value = BridgeState.Pairing(google = true)
         pairingJob = scope.launch {
             // Clears the request off the wrong phone, so nobody confirms it there.
             previous?.let { runCatching { it.cancelGooglePairing() } }
@@ -339,13 +342,24 @@ class GmBridge(
 
     private fun loadAuth(): GmAuth? {
         val stored = secrets.get(AUTH_KEY) ?: return null
-        return runCatching { GmAuth.fromProto(BridgeAuth.parseFrom(Base64.decode(stored, Base64.NO_WRAP))) }
+        val auth = runCatching { GmAuth.fromProto(BridgeAuth.parseFrom(Base64.decode(stored, Base64.NO_WRAP))) }
             .onFailure { Log.e(TAG, "Stored pairing is unreadable", it) }
-            .getOrNull()?.takeIf { it.isPaired }
+            .getOrNull() ?: return null
+        if (!auth.isComplete) {
+            // A Google pairing saved before the phone confirmed it (1.0.3 and earlier could, on a cookie update): it
+            // can never connect, and while it's stored Transmit counts as paired.
+            if (auth.isPaired) {
+                Log.w(TAG, "Dropping a Google pairing the phone never confirmed")
+                secrets.put(AUTH_KEY, null)
+            }
+            return null
+        }
+        return auth
     }
 
     private fun saveAuth(auth: GmAuth) {
-        if (!auth.isPaired) return
+        // Not while the emoji is being picked: the cookie updates of a Google pairing in progress call this too.
+        if (!auth.isComplete) return
         secrets.put(AUTH_KEY, Base64.encodeToString(auth.toProto().toByteArray(), Base64.NO_WRAP))
         // Kept when the pairing ends, so pairing again asks this phone first: on an account two people share, the
         // most recently seen phone may be the other one. pairingId is set once the phone confirmed, so a phone

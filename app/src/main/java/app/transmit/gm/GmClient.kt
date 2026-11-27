@@ -176,6 +176,11 @@ class GmAuth(@Volatile var crypto: RequestCrypto, val refreshKey: RefreshKey, va
 
     val isPaired get() = browser != null && mobile != null && tachyonToken != null
     val isGoogleAccount get() = !destRegId.isNullOrEmpty()
+    /**
+     * A pairing worth keeping. A Google-account pairing [isPaired] as soon as Google answers the sign-in, before the
+     * phone has confirmed the emoji; until then (no [pairingId]) its keys are ones the phone doesn't know.
+     */
+    val isComplete get() = isPaired && (!isGoogleAccount || pairingId != null)
     val network get() = if (isGoogleAccount) Gm.GOOGLE_NETWORK else ""
 
     fun toProto(): BridgeAuth = BridgeAuth.newBuilder().apply {
@@ -264,6 +269,24 @@ internal class RetryWait {
 
     /** Waits [ms], or until [wake]. True if woken. */
     suspend fun await(ms: Long): Boolean = withTimeoutOrNull(ms) { wake.receive() } != null
+}
+
+/**
+ * Runs [attempt] until it succeeds, waiting [delaysMs] between tries (the last wait repeats). [onFailure] hears each
+ * failure. Only cancellation stops it.
+ */
+internal suspend fun <T> retryUntilSuccess(delaysMs: List<Long>, onFailure: (Exception) -> Unit, attempt: suspend () -> T): T {
+    var failures = 0
+    while (true) {
+        try {
+            return attempt()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onFailure(e)
+            delay(delaysMs[minOf(failures++, delaysMs.lastIndex)])
+        }
+    }
 }
 
 /**
@@ -668,13 +691,13 @@ class GmClient(
         repeat(3) { if (skipCount.get() > 0) delay(1_000) }
         sendAcks()
         delay(1_000)
-        try {
-            setActiveSession()
-            onEvent(GmEvent.Ready)
-        } catch (e: Exception) {
-            Log.w(TAG, "Couldn't set the active session", e)
+        // Ready (and so sending) waits for this, and nothing else asks again: one failure, such as Android cutting the
+        // network of an app that just went to the background, left the bridge Connecting until the app restarted.
+        retryUntilSuccess(SET_ACTIVE_RETRY_MS, onFailure = { e ->
+            Log.w(TAG, "Couldn't set the active session; retrying", e)
             onEvent(GmEvent.ConnectionTrouble(e))
-        }
+        }) { setActiveSession() }
+        onEvent(GmEvent.Ready)
     }
 
     // ---- incoming --------------------------------------------------------------------------------
@@ -1277,6 +1300,7 @@ class GmClient(
         private const val ALERT_AFTER_TIMEOUTS = 4
         private const val RECONNECT_AFTER_TIMEOUTS = 3
         private const val DATA_CHECK_INTERVAL_MS = (2 * 60 + 55) * 60_000L
+        private val SET_ACTIVE_RETRY_MS = listOf(2_000L, 5_000L, 10_000L, 30_000L, 60_000L)
 
         private fun uuid() = UUID.randomUUID().toString()
 

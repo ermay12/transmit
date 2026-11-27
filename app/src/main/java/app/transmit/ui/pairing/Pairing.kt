@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.transmit.gm.BridgeService
 import app.transmit.gm.BridgeState
 import app.transmit.gm.GmBridge
 import app.transmit.ui.components.StatusBanner
@@ -105,6 +106,13 @@ fun PairingScreen(bridge: GmBridge, onDone: () -> Unit, onBack: () -> Unit) {
     }
     DisposableEffect(Unit) {
         onDispose { bridge.cancelPairing() }
+    }
+    // The phone answers while the user is in Google Messages (or scanning the code); without the connection service,
+    // Android cuts a background app's network within seconds and the answer, or the step after it, is lost.
+    val context = LocalContext.current
+    val pairingLive = pairing != null && pairing.error == null
+    LaunchedEffect(pairingLive) {
+        if (pairingLive) BridgeService.start(context)
     }
     if (signingIn) {
         GoogleSignIn(

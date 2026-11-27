@@ -17,7 +17,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-/** Keeps the process, and so the connection to Google Messages, alive while Transmit is paired. */
+/**
+ * Keeps the process, and so the connection to Google Messages, alive while Transmit is paired, and while pairing: the
+ * phone's answer comes while the user is in Google Messages confirming, and Android cuts the network of an app in the
+ * background within seconds unless it runs a foreground service.
+ */
 class BridgeService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -38,7 +42,13 @@ class BridgeService : Service() {
                         else -> "Receiving messages"
                     }
                     BridgeState.Connecting -> "Connecting…"
-                    is BridgeState.Pairing -> "Pairing…"
+                    // A first pairing that failed waits for the user; the pairing screen starts this again on a retry.
+                    is BridgeState.Pairing -> if (state.error != null && !container.bridge.isPaired) {
+                        stopSelf()
+                        return@collect
+                    } else {
+                        "Pairing…"
+                    }
                     BridgeState.Unpaired, is BridgeState.LoggedOut -> {
                         stopSelf()
                         return@collect
@@ -63,9 +73,11 @@ class BridgeService : Service() {
     }
 
     companion object {
-        /** Starts the service if paired. Android refuses from the background; the next app open retries. */
+        /** Starts the service if paired or pairing. Android refuses from the background; the next app open retries. */
         fun start(context: Context) {
-            if (!context.app.container.bridge.isPaired) return
+            val bridge = context.app.container.bridge
+            val pairing = (bridge.state.value as? BridgeState.Pairing)?.takeIf { it.error == null }
+            if (!bridge.isPaired && pairing == null) return
             try {
                 context.startForegroundService(Intent(context, BridgeService::class.java))
             } catch (e: ForegroundServiceStartNotAllowedException) {
