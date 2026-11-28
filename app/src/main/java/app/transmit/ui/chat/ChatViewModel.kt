@@ -42,6 +42,9 @@ import app.transmit.messaging.OutgoingAttachment
 import app.transmit.messaging.PhoneNumbers
 import app.transmit.messaging.Reaction
 import app.transmit.messaging.Reactions
+import app.transmit.speech.ReadAloud
+import app.transmit.speech.SpeechText
+import app.transmit.speech.Spoken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -235,6 +238,15 @@ data class MessageUi(
 
     /** The romanization would show under the text but is on its way. */
     val subtextPending get() = romanUnder && romanMissing
+
+    /**
+     * What Listen reads: the side the bubble shows, in its language (the translation's, or else the user's own, which
+     * friends write in). Characters rather than their romanization. Null when there's nothing to say, like emoji alone.
+     */
+    fun spoken(native: Language): Spoken? {
+        val (text, lang) = if (showingTranslation) translation!!.text to Languages.get(translation.lang) else message.body to native
+        return SpeechText.clean(text).takeIf { it.isNotEmpty() }?.let { Spoken(it, lang) }
+    }
 }
 
 /**
@@ -784,6 +796,18 @@ class ChatViewModel(
         }
     }
 
+    private val readAloud = ReadAloud(c, viewModelScope) { toast(it) }
+    /** The message being read aloud, if any. */
+    val reading: StateFlow<ReadAloud.Now?> = readAloud.now
+
+    fun spoken(item: MessageUi): Spoken? = item.spoken((settings.value ?: AppSettings()).native)
+
+    /** Reads [item] aloud, or stops if it's the one being read. */
+    fun listen(item: MessageUi) {
+        val spoken = spoken(item) ?: return
+        readAloud.toggle(item.key, spoken, threadId)
+    }
+
     /** Starts a reply to [item]; sending the draft sends it as one. */
     fun replyTo(item: MessageUi) {
         sheet.value = null
@@ -1138,6 +1162,7 @@ class ChatViewModel(
 
     override fun onCleared() {
         if (c.notifier.activeThreadId == threadId) c.notifier.activeThreadId = null
+        readAloud.release()
     }
 
     private companion object {

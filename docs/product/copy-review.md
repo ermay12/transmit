@@ -41,7 +41,7 @@ The privacy policy link (`privacy_policy`) opens https://transmit.ermay12.worker
 | Onboarding: turn on translation | `onboarding_benefit_explain` | Words and grammar explained |
 | Onboarding: turn on translation | `access_start_trial` | Start your free week |
 | Onboarding: turn on translation | `access_trial_subtext` | 7 days free. No card needed. |
-| Onboarding: turn on translation | `ai_disclosure_managed` | Messages you translate or ask the tutor about are sent to our AI provider to process them. They aren't stored or used for training. |
+| Onboarding: turn on translation | `ai_disclosure_managed` | Messages you translate, listen to or ask the tutor about are sent to our AI provider to process them. They aren't stored or used for training. |
 | Onboarding: turn on translation | `privacy_policy` | Privacy policy |
 | Onboarding: turn on translation | `access_own_key` | Use my own AI key |
 | Onboarding: turn on translation | `action_not_now` | Not now |
@@ -173,8 +173,8 @@ The privacy policy link (`privacy_policy`) opens https://transmit.ermay12.worker
 | Own-key dialog (onboarding, plan card, Advanced) | `own_key_stored` | Stored encrypted on this device only. |
 | Own-key dialog (onboarding, plan card, Advanced) | `own_key_get` | Get a key |
 | Own-key dialog (onboarding, plan card, Advanced) | `own_key_use_saved` | Use saved key |
-| Own-key dialog (onboarding, plan card, Advanced), %1$s is the provider's name | `ai_disclosure_own_key` | Messages you translate or ask the tutor about are sent to %1$s to process them. Its terms say whether they're stored or used for training. |
-| Own-key dialog (onboarding, plan card, Advanced), OpenAI-compatible provider | `ai_disclosure_own_key_custom` | Messages you translate or ask the tutor about are sent to the provider you choose to process them. Its terms say whether they're stored or used for training. |
+| Own-key dialog (onboarding, plan card, Advanced), %1$s is the provider's name | `ai_disclosure_own_key` | Messages you translate, listen to or ask the tutor about are sent to %1$s to process them. Its terms say whether they're stored or used for training. |
+| Own-key dialog (onboarding, plan card, Advanced), OpenAI-compatible provider | `ai_disclosure_own_key_custom` | Messages you translate, listen to or ask the tutor about are sent to the provider you choose to process them. Its terms say whether they're stored or used for training. |
 | Own-key dialog (onboarding, plan card, Advanced) | `privacy_policy` | Privacy policy |
 | Own-key dialog (onboarding, plan card, Advanced) | `action_save` | Save |
 | Own-key dialog (onboarding, plan card, Advanced) | `action_cancel` | Cancel |
@@ -184,8 +184,8 @@ The privacy policy link (`privacy_policy`) opens https://transmit.ermay12.worker
 | API key dialog (Advanced, own key) | `own_key_models` | ✓ %1$d models available |
 | API key dialog (Advanced, own key) | `own_key_stored` | Stored encrypted on this device only. |
 | API key dialog (Advanced, own key) | `own_key_get` | Get a key |
-| API key dialog (Advanced, own key), %1$s is the provider's name | `ai_disclosure_own_key` | Messages you translate or ask the tutor about are sent to %1$s to process them. Its terms say whether they're stored or used for training. |
-| API key dialog (Advanced, own key), OpenAI-compatible provider | `ai_disclosure_own_key_custom` | Messages you translate or ask the tutor about are sent to the provider you choose to process them. Its terms say whether they're stored or used for training. |
+| API key dialog (Advanced, own key), %1$s is the provider's name | `ai_disclosure_own_key` | Messages you translate, listen to or ask the tutor about are sent to %1$s to process them. Its terms say whether they're stored or used for training. |
+| API key dialog (Advanced, own key), OpenAI-compatible provider | `ai_disclosure_own_key_custom` | Messages you translate, listen to or ask the tutor about are sent to the provider you choose to process them. Its terms say whether they're stored or used for training. |
 | API key dialog (Advanced, own key) | `privacy_policy` | Privacy policy |
 | API key dialog (Advanced, own key) | `action_save` | Save |
 | API key dialog (Advanced, own key) | `action_remove` | Remove |
@@ -214,7 +214,7 @@ The privacy policy link (`privacy_policy`) opens https://transmit.ermay12.worker
 | Plans | `plan_restore` | Restore purchase |
 | Plans | `plan_restoring` | Restoring… |
 | Plans | `plan_manage` | Manage subscription |
-| Plans (bottom) | `ai_disclosure_managed` | Messages you translate or ask the tutor about are sent to our AI provider to process them. They aren't stored or used for training. |
+| Plans (bottom) | `ai_disclosure_managed` | Messages you translate, listen to or ask the tutor about are sent to our AI provider to process them. They aren't stored or used for training. |
 | Plans (bottom) | `privacy_policy` | Privacy policy |
 | Plans: Plus | `plan_plus_name` | Transmit Plus |
 | Plans: Plus | `plan_current` | Current plan |
@@ -316,7 +316,7 @@ The privacy policy link (`privacy_policy`) opens https://transmit.ermay12.worker
 | Chat: turn-on sheet | `access_start_trial` | Start your free week |
 | Chat: turn-on sheet | `access_trial_subtext` | 7 days free. No card needed. |
 | Chat: turn-on sheet | `plan_subscribe` | Subscribe |
-| Chat: turn-on sheet | `ai_disclosure_managed` | Messages you translate or ask the tutor about are sent to our AI provider to process them. They aren't stored or used for training. |
+| Chat: turn-on sheet | `ai_disclosure_managed` | Messages you translate, listen to or ask the tutor about are sent to our AI provider to process them. They aren't stored or used for training. |
 | Chat: turn-on sheet | `privacy_policy` | Privacy policy |
 | Chat: turn-on sheet | `action_not_now` | Not now |
 | Chat: turn-on sheet, not from Play | `ended_free_week` | Your free week has ended |

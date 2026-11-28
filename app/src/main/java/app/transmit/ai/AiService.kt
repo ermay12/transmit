@@ -60,6 +60,9 @@ class AiService(
     fun managedClient(key: String): AiClient =
         clients.getOrPut("MANAGED:${key.hashCode()}") { managedOverride(key) ?: OpenAiCompatClient(ProviderType.OPENROUTER, key, OPENROUTER_URL, http) }
 
+    /** The managed [key] goes to OpenRouter itself, not to the debug build's stand-in backend. */
+    fun managedReachesOpenRouter(key: String): Boolean = managedOverride(key) == null
+
     /** Validates a key by listing models; returns how many usable models it can see. */
     suspend fun testKey(provider: ProviderType, key: String): Int {
         val s = settings.current()
@@ -129,7 +132,7 @@ class AiService(
         }
     }.getOrDefault(emptyList())
 
-    private companion object {
+    internal companion object {
         /**
          * Bump when cached [ModelInfo] fields change meaning (2: OpenRouter efforts from reasoning metadata; 3: Gemini 3
          * thinking levels, GPT-6 efforts, and OpenAI's Responses-only models left out).

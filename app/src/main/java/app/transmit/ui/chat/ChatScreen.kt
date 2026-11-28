@@ -103,6 +103,7 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onPair: () -> Unit, onPlan
     val loaded by vm.loaded.collectAsStateWithLifecycle()
     val chat by vm.chat.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val reading by vm.reading.collectAsStateWithLifecycle()
     val compose by vm.compose.collectAsStateWithLifecycle()
     val sheet by vm.sheet.collectAsStateWithLifecycle()
     val people by vm.people.collectAsStateWithLifecycle()
@@ -308,6 +309,8 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onPair: () -> Unit, onPlan
                 vm.sheet.value = null
                 if (translationOff) vm.offerTranslation { vm.translate(s.item.message, refresh = true) } else vm.translate(s.item.message, refresh = true)
             },
+            onListen = if (vm.spoken(s.item) != null) ({ vm.listen(s.item) }) else null,
+            listening = reading?.takeIf { it.key == s.item.key }?.phase,
             onDetails = { vm.sheet.value = Sheet.Details(s.item) },
             onRetry = { vm.retry(s.item.message) },
             onDelete = { vm.delete(s.item.message) },

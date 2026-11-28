@@ -32,6 +32,7 @@ class Workspace(
     val context get() = app.context
     val scope get() = app.scope
     val settings get() = app.settings
+    val ai get() = app.ai
     val access get() = app.access
     val purchases get() = app.purchases
     val notifier get() = app.notifier

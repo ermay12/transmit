@@ -241,6 +241,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
         "ROMANIZE" -> "Pinyin & romaji"
         "EXPLAIN" -> "Explanations"
         "FEEDBACK" -> "Feedback"
+        "SPEAK" -> "Listen"
         else -> p
     }
 }

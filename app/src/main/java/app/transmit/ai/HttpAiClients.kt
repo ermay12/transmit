@@ -43,20 +43,24 @@ internal fun OkHttpClient.json(request: Request, providerName: String): JsonObje
     response.use { r ->
         val body = r.body?.string().orEmpty()
         val parsed = runCatching { Json.parseToJsonElement(body).obj() }.getOrNull()
-        if (!r.isSuccessful) {
-            val message = parsed?.get("error")?.let { it.obj()?.get("message").str() ?: it.str() }
-                ?: body.take(200).ifBlank { "HTTP ${r.code}" }
-            val kind = when (r.code) {
-                401 -> AiException.Kind.AUTH
-                403 -> if (message.contains("key limit exceeded", ignoreCase = true)) AiException.Kind.KEY_LIMIT else AiException.Kind.AUTH
-                429 -> AiException.Kind.RATE_LIMIT
-                400, 404, 422 -> AiException.Kind.BAD_REQUEST
-                else -> AiException.Kind.OTHER
-            }
-            throw AiException("$providerName: $message", kind, httpStatus = r.code)
-        }
+        if (!r.isSuccessful) throw httpError(r.code, body, providerName)
         return parsed ?: throw AiException("$providerName returned an unreadable response.", AiException.Kind.OTHER)
     }
+}
+
+/** A provider's error reply as an [AiException]: its own message, and a kind from the status. */
+internal fun httpError(code: Int, body: String, providerName: String): AiException {
+    val parsed = runCatching { Json.parseToJsonElement(body).obj() }.getOrNull()
+    val message = parsed?.get("error")?.let { it.obj()?.get("message").str() ?: it.str() }
+        ?: body.take(200).ifBlank { "HTTP $code" }
+    val kind = when (code) {
+        401 -> AiException.Kind.AUTH
+        403 -> if (message.contains("key limit exceeded", ignoreCase = true)) AiException.Kind.KEY_LIMIT else AiException.Kind.AUTH
+        429 -> AiException.Kind.RATE_LIMIT
+        400, 404, 422 -> AiException.Kind.BAD_REQUEST
+        else -> AiException.Kind.OTHER
+    }
+    return AiException("$providerName: $message", kind, httpStatus = code)
 }
 
 /** OpenAI, OpenRouter and any OpenAI-compatible endpoint (chat completions API). */

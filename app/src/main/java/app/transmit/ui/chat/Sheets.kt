@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ContentCopy
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.Password
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Edit
@@ -105,6 +107,7 @@ import app.transmit.messaging.DeliveryStatus
 import app.transmit.messaging.MessageKind
 import app.transmit.messaging.PhoneNumbers
 import app.transmit.messaging.Reactions
+import app.transmit.speech.ReadAloud
 import app.transmit.ui.components.Avatar
 import app.transmit.ui.components.LanguagePickerDialog
 import app.transmit.ui.components.MarkdownText
@@ -123,6 +126,10 @@ fun ActionsSheet(
     onReply: (() -> Unit)?,
     onExplain: () -> Unit,
     onRetranslate: () -> Unit,
+    /** Null when there's nothing to read aloud. */
+    onListen: (() -> Unit)?,
+    /** This message is being read aloud: its clip is on the way, or playing. */
+    listening: ReadAloud.Phase?,
     onDetails: () -> Unit,
     onRetry: () -> Unit,
     onDelete: () -> Unit,
@@ -166,17 +173,21 @@ fun ActionsSheet(
                     ActionTile(Icons.Outlined.Lightbulb, "Explain", onExplain)
                     ActionTile(Icons.Default.Refresh, if (tr == null) "Translate" else "Redo", onRetranslate)
                 }
+                onListen?.let {
+                    if (listening == null) ActionTile(Icons.AutoMirrored.Filled.VolumeUp, "Listen", it)
+                    else ActionTile(Icons.Default.Stop, "Stop", loading = listening == ReadAloud.Phase.LOADING, onClick = it)
+                }
                 item.code?.let { code ->
-                    ActionTile(Icons.Default.Password, "Copy code") {
+                    ActionTile(Icons.Default.Password, "Copy code", onClick = {
                         onCopyCode(code)
                         onDismiss()
-                    }
+                    })
                 }
                 if (item.message.body.isNotBlank()) {
-                    ActionTile(Icons.Default.ContentCopy, "Copy") {
+                    ActionTile(Icons.Default.ContentCopy, "Copy", onClick = {
                         scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("message", item.displayText))) }
                         onDismiss()
-                    }
+                    })
                 }
                 ActionTile(Icons.Default.Info, "Details", onDetails)
                 if (item.message.status == DeliveryStatus.FAILED) ActionTile(Icons.Default.Refresh, "Retry", onRetry)
@@ -187,12 +198,18 @@ fun ActionsSheet(
 }
 
 @Composable
-private fun ActionTile(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun ActionTile(icon: ImageVector, label: String, onClick: () -> Unit, loading: Boolean = false) {
     Column(
         Modifier.width(72.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        if (loading) {
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            }
+        } else {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        }
         Spacer(Modifier.height(4.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, maxLines = 1)
     }

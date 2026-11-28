@@ -70,6 +70,7 @@ When Transmit translates or explains something, it sends the AI service:
 - for context, up to 8 earlier messages from the same chat (each shortened to 400 characters). Each is labelled only "Me" or "Them", or in a group chat "Person 1", "Person 2" and so on. Names and phone numbers from your contacts or Google Messages are never sent;
 - for **Check my translation**, your draft and, if you wrote one, what you meant in your own language;
 - for **Explain**, the message and its translation;
+- for **Listen**, the text being read aloud, when the AI voice reads it (with the free week, a plan, or your own OpenRouter key). Otherwise your phone's own text-to-speech reads it, and nothing goes to the AI service;
 - your own language, the language you're practicing, and your level.
 
 Transmit doesn't send the AI service contact names, phone numbers, photos, videos, audio, other attachments, your contact list or your Google account. Message text is sent as written, so a name that someone typed in a message goes with it.
@@ -77,16 +78,16 @@ Transmit doesn't send the AI service contact names, phone numbers, photos, video
 ### When it is sent
 
 - **Automatically,** if auto-translation is on: as messages arrive, and for the newest few messages when you open a chat. It's on by default for chats with your contacts, chats with numbers that aren't in your contacts, and your own sent messages. You can turn each one off in **Settings → Translation**, or for one chat in its settings.
-- **When you ask:** when you tap to translate, explain or check a message.
+- **When you ask:** when you tap to translate, explain, check or listen to a message.
 - **Never** for messages that contain a verification code. Those are never translated automatically.
 - **Never** if you don't set up AI. Without the free week, a plan or your own key, translation stays off.
 
 ### Where it goes
 
-**With the free week or a Transmit plan (Transmit, Transmit Plus):** your phone sends the request straight to [OpenRouter](https://openrouter.ai) (OpenRouter, Inc., in the United States). OpenRouter passes it to a host of the model Transmit uses (Google's Gemma 4 31B).
+**With the free week or a Transmit plan (Transmit, Transmit Plus):** your phone sends the request straight to [OpenRouter](https://openrouter.ai) (OpenRouter, Inc., in the United States). OpenRouter passes it to a host of the model Transmit uses (Google's Gemma 4 31B, and for **Listen**, Google's Gemini 3.8 Flash Lite TTS on Google Cloud's Vertex AI).
 
 - The requests use an AI key that Transmit's server created for your free week or plan. OpenRouter doesn't know your name, phone number or Google account.
-- Transmit's OpenRouter account only allows model hosts with a zero-data-retention policy, which means they don't store prompts or responses after answering. Hosts that keep requests for abuse monitoring are excluded too.
+- Transmit's OpenRouter account only allows model hosts with a zero-data-retention policy, which means they don't store prompts or responses after answering. Hosts that keep requests for abuse monitoring are excluded too, with one exception: **Listen**. Google requires abuse monitoring for its own models, so for Listen, Google doesn't keep the text by default, but it may keep text that its safety systems flag, for up to 90 days, only to look into abuse. Google doesn't use it for training.
 - I haven't turned on OpenRouter's optional prompt logging, or OpenRouter's use of inputs and outputs. So under [OpenRouter's data policy](https://openrouter.ai/docs/guides/privacy/data-collection), OpenRouter doesn't store your messages or Transmit's replies, with the two exceptions below.
 - Even with zero data retention, OpenRouter may sample a small number of prompts to sort them into categories for its usage reports and model rankings. It says the categories are stored anonymously and never linked to an account, and that the sorting is done by a model with a zero-data-retention policy.
 - OpenRouter also screens every request, zero-data-retention requests included, for child sexual abuse material as it passes through. Content flagged as possible child sexual abuse material may be kept for human review, for reporting, and where the law requires it to be preserved ([zero data retention](https://openrouter.ai/docs/guides/features/zdr)).
@@ -107,6 +108,13 @@ OpenRouter facts checked 2026-11-19 against:
   excludes Safety Retention endpoints (launch-checklist.md, step 4).
 - https://openrouter.ai/privacy (last updated August 31, 2026): collects IP addresses and log files; doesn't use
   inputs or outputs for model training.
+- https://openrouter.ai/docs/guides/features/zdr ("Google Safety Retention", checked 2026-11-27): "Starting October 18,
+  2026, Google requires Safety Retention for Google models served through Vertex. With Safety Retention, Google doesn't
+  retain prompts by default, but it may retain prompts that its safety classifiers flag, for up to 90 days, for abuse
+  monitoring. Google doesn't use retained prompts for training." Gemini 3.8 Flash Lite TTS's only ZDR endpoint is
+  Google's with safety_retention true (https://openrouter.ai/api/v1/endpoints/zdr). For Listen to work with the free week
+  and plans, the account's privacy setting and the Transmit Customers guardrail must allow Safety Retention for Google
+  models only (not "All other models"), and the guardrail must allow this model; Gemma then stays on strict ZDR hosts.
 Re-check these pages before publishing and whenever OpenRouter announces a policy change.
 The account settings behind "I haven't turned on" were confirmed by the developer on 2026-11-19: prompt logging (Input &
 Output Logging) is off, and "OpenRouter use of inputs/outputs" is off.

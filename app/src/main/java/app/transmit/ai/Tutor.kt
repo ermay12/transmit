@@ -13,7 +13,7 @@ import app.transmit.data.db.TransmitDao
 import app.transmit.data.db.UsageEntity
 import java.util.Locale
 
-enum class Purpose { TRANSLATE_INCOMING, TRANSLATE_OUTGOING, TRANSLATE_DRAFT, ROMANIZE, EXPLAIN, FEEDBACK }
+enum class Purpose { TRANSLATE_INCOMING, TRANSLATE_OUTGOING, TRANSLATE_DRAFT, ROMANIZE, EXPLAIN, FEEDBACK, SPEAK }
 
 /** What one AI call cost, for display and for the usage ledger. */
 data class CallCost(val model: String, val inputTokens: Long, val outputTokens: Long, val costUsd: Double, val priced: Boolean)

@@ -1,5 +1,6 @@
 package app.transmit.ui.chat
 
+import app.transmit.data.Languages
 import app.transmit.data.ScriptDisplay
 import app.transmit.data.db.TranslationEntity
 import app.transmit.data.db.TranslationOrigin
@@ -8,6 +9,7 @@ import app.transmit.data.db.shownWithReading
 import app.transmit.messaging.DeliveryStatus
 import app.transmit.messaging.Message
 import app.transmit.messaging.MessageKind
+import app.transmit.speech.Spoken
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -45,6 +47,23 @@ class MessageUiTest {
         // The original has no romanization line.
         assertEquals("Are you coming tonight?", item(ScriptDisplay.BOTH, showOriginal = true).displayText)
         assertNull(item(ScriptDisplay.BOTH, showOriginal = true).subtext)
+    }
+
+    @Test
+    fun listenReadsTheSideTheBubbleShowsInItsLanguage() {
+        val english = Languages.get("en")
+        // The translation, in its own language, as characters even when only the romanization shows.
+        for (script in listOf(ScriptDisplay.CHARACTERS, ScriptDisplay.BOTH, ScriptDisplay.ROMANIZED)) {
+            assertEquals(Spoken("你今晚来吗？", Languages.get("zh-Hans")), item(script).spoken(english))
+        }
+        // The original, in the user's own language.
+        assertEquals(Spoken("Are you coming tonight?", english), item(ScriptDisplay.BOTH, showOriginal = true).spoken(english))
+        // Nothing to say: no Listen.
+        val emojiOnly = MessageUi(
+            message = message.copy(body = "👍🏽"), reactions = emptyList(), translation = null, showOriginal = false,
+            firstInRun = true, lastInRun = true, newDay = false, translatable = false, awaiting = false,
+        )
+        assertNull(emojiOnly.spoken(english))
     }
 
     @Test

@@ -26,10 +26,10 @@
     <!-- Privacy (Google Play's User Data policy): the policy link, and what happens to messages sent to the AI. -->
     <string name="privacy_policy">Privacy policy</string>
     <!-- Wherever the free week or a plan can start. Matches the privacy policy: no prompt logging, no training. -->
-    <string name="ai_disclosure_managed">Messages you translate or ask the tutor about are sent to our AI provider to process them. They aren\'t stored or used for training.</string>
+    <string name="ai_disclosure_managed">Messages you translate, listen to or ask the tutor about are sent to our AI provider to process them. They aren\'t stored or used for training.</string>
     <!-- The own-key dialog, for the provider picked (%1$s). Transmit can't speak for that provider, so its terms decide. -->
-    <string name="ai_disclosure_own_key">Messages you translate or ask the tutor about are sent to %1$s to process them. Its terms say whether they\'re stored or used for training.</string>
-    <string name="ai_disclosure_own_key_custom">Messages you translate or ask the tutor about are sent to the provider you choose to process them. Its terms say whether they\'re stored or used for training.</string>
+    <string name="ai_disclosure_own_key">Messages you translate, listen to or ask the tutor about are sent to %1$s to process them. Its terms say whether they\'re stored or used for training.</string>
+    <string name="ai_disclosure_own_key_custom">Messages you translate, listen to or ask the tutor about are sent to the provider you choose to process them. Its terms say whether they\'re stored or used for training.</string>
 
     <!-- Onboarding: what you're practicing, connecting Google Messages, turning on translation. -->
     <string name="onboarding_continue">Continue</string>
