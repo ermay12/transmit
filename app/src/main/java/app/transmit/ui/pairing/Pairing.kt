@@ -3,12 +3,8 @@ package app.transmit.ui.pairing
 import androidx.compose.ui.res.stringResource
 import app.transmit.R
 import app.transmit.analytics.Analytics
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +27,6 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PhonelinkErase
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,37 +51,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.transmit.gm.BridgeService
 import app.transmit.gm.BridgeState
 import app.transmit.gm.GmBridge
 import app.transmit.ui.components.StatusBanner
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
-import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
-import java.io.File
-
-private enum class PairMode { GOOGLE, QR }
 
 /**
- * Links Transmit to Google Messages, like Messages for Web. The default works on one phone: sign in
- * to Google in the app, then confirm an emoji in Google Messages. A QR code is the fallback when
- * there's a second screen to show it on.
+ * Links Transmit to Google Messages, like Messages for Web, on the same phone: sign in to Google in the app, then
+ * confirm an emoji in Google Messages. There's no QR code option: Transmit runs on the phone that would have to scan it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PairingScreen(bridge: GmBridge, onDone: () -> Unit, onBack: () -> Unit) {
     val state by bridge.state.collectAsStateWithLifecycle()
-    var mode by rememberSaveable { mutableStateOf(PairMode.GOOGLE) }
     var signingIn by rememberSaveable { mutableStateOf(false) }
     var started by remember { mutableStateOf(false) }
     var cookies by remember { mutableStateOf<Map<String, String>?>(null) }
@@ -96,7 +79,7 @@ fun PairingScreen(bridge: GmBridge, onDone: () -> Unit, onBack: () -> Unit) {
         if (started && (state is BridgeState.Connecting || state is BridgeState.Connected)) {
             if (!pairedCounted) {
                 pairedCounted = true
-                Analytics.paired(if (mode == PairMode.QR) "qr" else "google")
+                Analytics.paired("google")
             }
             onDone()
         }
@@ -107,7 +90,7 @@ fun PairingScreen(bridge: GmBridge, onDone: () -> Unit, onBack: () -> Unit) {
     DisposableEffect(Unit) {
         onDispose { bridge.cancelPairing() }
     }
-    // The phone answers while the user is in Google Messages (or scanning the code); without the connection service,
+    // The phone answers while the user is in Google Messages; without the connection service,
     // Android cuts a background app's network within seconds and the answer, or the step after it, is lost.
     val context = LocalContext.current
     val pairingLive = pairing != null && pairing.error == null
@@ -138,35 +121,18 @@ fun PairingScreen(bridge: GmBridge, onDone: () -> Unit, onBack: () -> Unit) {
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            when (mode) {
-                PairMode.GOOGLE -> GoogleStep(
-                    pairing = pairing?.takeIf { it.google },
-                    onSignIn = { signingIn = true },
-                    onRetry = { cookies?.let { started = true; bridge.startGooglePairing(it) } ?: run { signingIn = true } },
-                    onDifferentPhone = { cookies?.let { started = true; bridge.startGooglePairing(it, differentPhone = true) } ?: run { signingIn = true } },
-                    onOtherAccount = {
-                        bridge.cancelPairing()
-                        GoogleSignInCookies.clear()
-                        cookies = null
-                        signingIn = true
-                    },
-                    onUseQr = {
-                        Analytics.qrPairingOpened()
-                        bridge.cancelPairing()
-                        mode = PairMode.QR
-                        started = true
-                        bridge.startPairing()
-                    },
-                )
-                PairMode.QR -> QrStep(
-                    pairing = pairing?.takeIf { !it.google },
-                    onRetry = { bridge.startPairing() },
-                    onUseGoogle = {
-                        bridge.cancelPairing()
-                        mode = PairMode.GOOGLE
-                    },
-                )
-            }
+            GoogleStep(
+                pairing = pairing?.takeIf { it.google },
+                onSignIn = { signingIn = true },
+                onRetry = { cookies?.let { started = true; bridge.startGooglePairing(it) } ?: run { signingIn = true } },
+                onDifferentPhone = { cookies?.let { started = true; bridge.startGooglePairing(it, differentPhone = true) } ?: run { signingIn = true } },
+                onOtherAccount = {
+                    bridge.cancelPairing()
+                    GoogleSignInCookies.clear()
+                    cookies = null
+                    signingIn = true
+                },
+            )
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -179,7 +145,6 @@ private fun GoogleStep(
     onRetry: () -> Unit,
     onDifferentPhone: () -> Unit,
     onOtherAccount: () -> Unit,
-    onUseQr: () -> Unit,
 ) {
     val context = LocalContext.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -237,11 +202,6 @@ private fun GoogleStep(
             if (pairing.phones > 1) OtherPhones(onDifferentPhone)
         }
     }
-    if (pairing?.emoji == null || pairing.error != null) {
-        Spacer(Modifier.height(32.dp))
-        TextButton(onClick = onUseQr) { Text(stringResource(R.string.pair_use_qr)) }
-        Text(stringResource(R.string.pair_use_qr_note), style = MaterialTheme.typography.bodySmall, color = muted)
-    }
 }
 
 /** The account is on several phones and Google doesn't say which is this one, so the request may have gone elsewhere. */
@@ -253,50 +213,6 @@ private fun OtherPhones(onDifferentPhone: () -> Unit) {
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
     )
     TextButton(onClick = onDifferentPhone) { Text(stringResource(R.string.pair_different_phone)) }
-}
-
-@Composable
-private fun QrStep(pairing: BridgeState.Pairing?, onRetry: () -> Unit, onUseGoogle: () -> Unit) {
-    val url = pairing?.qrUrl
-    val qr = remember(url) { url?.let { qrBitmap(it, 768) } }
-    Text(
-        stringResource(R.string.pair_qr_intro),
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(20.dp))
-    Box(
-        Modifier.size(280.dp).background(Color.White, RoundedCornerShape(16.dp)).padding(12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        when {
-            qr != null -> Image(qr.asImageBitmap(), "Pairing QR code", Modifier.fillMaxSize())
-            pairing?.error != null -> Text(pairing.error, color = Color.Black, textAlign = TextAlign.Center)
-            else -> CircularProgressIndicator()
-        }
-    }
-    Spacer(Modifier.height(20.dp))
-    if (pairing?.error != null) {
-        Button(onClick = onRetry) { Text(stringResource(R.string.action_try_again)) }
-        Spacer(Modifier.height(20.dp))
-    }
-    Numbered(
-        listOf(
-            stringResource(R.string.pair_qr_step_open),
-            stringResource(R.string.pair_qr_step_device_pairing),
-            stringResource(R.string.pair_qr_step_scan),
-        ),
-    )
-    Spacer(Modifier.height(16.dp))
-    if (qr != null) {
-        val context = LocalContext.current
-        OutlinedButton(onClick = { shareQr(context, qr) }) {
-            Icon(Icons.Default.Share, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.pair_qr_share))
-        }
-    }
-    Spacer(Modifier.height(16.dp))
-    TextButton(onClick = onUseGoogle) { Text(stringResource(R.string.pair_use_google)) }
 }
 
 private fun openGoogleMessages(context: Context) {
@@ -319,30 +235,6 @@ private fun Numbered(steps: List<String>) {
             }
         }
     }
-}
-
-private fun qrBitmap(text: String, size: Int): Bitmap {
-    val matrix = QRCodeWriter().encode(
-        text, BarcodeFormat.QR_CODE, size, size,
-        mapOf(EncodeHintType.MARGIN to 1, EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.L),
-    )
-    val pixels = IntArray(matrix.width * matrix.height) { i ->
-        if (matrix.get(i % matrix.width, i / matrix.width)) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-    }
-    return Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
-}
-
-private fun shareQr(context: Context, qr: Bitmap) {
-    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-    val file = File(dir, "transmit-pairing.png")
-    file.outputStream().use { qr.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-    val send = Intent(Intent.ACTION_SEND)
-        .setType("image/png")
-        .putExtra(Intent.EXTRA_STREAM, uri)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    send.clipData = ClipData.newRawUri(null, uri)
-    context.startActivity(Intent.createChooser(send, context.getString(R.string.pair_qr_share_chooser)))
 }
 
 /** A strip explaining why messages may not be flowing, with the fix when there is one. */

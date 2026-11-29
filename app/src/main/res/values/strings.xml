@@ -78,15 +78,6 @@
     <string name="pair_waiting">Waiting for you to confirm…</string>
     <string name="pair_more_phones">This Google account is on more than one phone. If the request went to another phone, don\'t tap it there.</string>
     <string name="pair_different_phone">Ask a different phone</string>
-    <string name="pair_use_qr">Pair with a QR code instead</string>
-    <string name="pair_use_qr_note">Needs a second screen to show the code on</string>
-    <string name="pair_qr_intro">Show this code on another screen if you\'re using Transmit on the same phone as Google Messages.</string>
-    <string name="pair_qr_step_open">Open Google Messages on your phone</string>
-    <string name="pair_qr_step_device_pairing">Tap your profile picture, then Device pairing</string>
-    <string name="pair_qr_step_scan">Tap QR code scanner and point it at this code</string>
-    <string name="pair_qr_share">Share code</string>
-    <string name="pair_qr_share_chooser">Show the pairing code on another screen</string>
-    <string name="pair_use_google">Sign in with Google instead</string>
     <string name="bridge_unpaired_body">Needed to send and receive</string>
     <string name="bridge_pair">Pair</string>
     <string name="bridge_logged_out_title">Disconnected from Google Messages</string>

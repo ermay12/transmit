@@ -49,12 +49,10 @@ object Analytics {
     /** Signed in to Google: the cookies for Messages for Web are there. */
     fun googleSignInDone() = log("signin_done")
 
-    fun qrPairingOpened() = log("qr_pairing_opened")
-
     /** Google-account pairing reached the emoji to confirm in Google Messages. */
     fun pairingEmojiShown() = log("pairing_emoji_shown")
 
-    /** Linked to Google Messages. [method]: "google" or "qr". */
+    /** Linked to Google Messages. [method]: "google" (versions with QR pairing also sent "qr"). */
     fun paired(method: String) = log("paired", "method" to method)
 
     /** Onboarding done. [ai]: "trial", "plan", "own_key" or "none". */

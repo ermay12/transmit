@@ -40,11 +40,10 @@ sealed interface BridgeState {
     /** No phone paired: Transmit can't show or send anything. */
     data object Unpaired : BridgeState
     /**
-     * Pairing in progress. With a QR code: waiting for the phone to scan [qrUrl]. Through the Google
-     * account ([google]): waiting for the user to pick [emoji] on the phone. Null while being fetched.
+     * Pairing in progress through the Google account ([google]): waiting for the user to pick [emoji] on the phone.
+     * Null while being fetched.
      */
     data class Pairing(
-        val qrUrl: String? = null,
         val error: String? = null,
         val google: Boolean = false,
         val emoji: String? = null,
@@ -197,39 +196,6 @@ class GmBridge(
     }
 
     private fun newClient(auth: GmAuth) = GmClient(auth, onEvent = { events.trySend(it) }, onAuthChanged = { saveAuth(auth) })
-
-    fun startPairing() {
-        pairingJob?.cancel()
-        // At once, so the caller can start BridgeService: it runs while pairing is under way.
-        _state.value = BridgeState.Pairing(null)
-        pairingJob = scope.launch {
-            lifecycle.withLock {
-                client?.close()
-                client = null
-            }
-            _state.value = BridgeState.Pairing(null)
-            val auth = GmAuth.fresh()
-            val c = newClient(auth)
-            client = c
-            try {
-                _state.value = BridgeState.Pairing(c.startPairing())
-                // The code expires; keep showing a fresh one until the phone scans it.
-                repeat(QR_REFRESHES) {
-                    delay(QR_REFRESH_MS)
-                    if (_state.value !is BridgeState.Pairing) return@launch
-                    _state.value = BridgeState.Pairing(c.refreshPairingQr())
-                }
-                c.close()
-                if (client === c) client = null
-                _state.value = BridgeState.Pairing(null, "The code expired. Try again.")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "Pairing failed", e)
-                _state.value = BridgeState.Pairing(null, "Couldn't reach Google (${e.message})")
-            }
-        }
-    }
 
     /**
      * Pairs through the Google account signed in with [cookies]: no second screen needed. The user
@@ -824,8 +790,6 @@ class GmBridge(
         private const val TAG = "GmBridge"
         private const val AUTH_KEY = "gm_auth"
         private const val LAST_PHONE_KEY = "gm_last_phone"
-        private const val QR_REFRESH_MS = 30_000L
-        private const val QR_REFRESHES = 10
         private const val INITIAL_CONVERSATIONS = 100
         private const val ARCHIVED_CONVERSATIONS = 50
         private const val PREFETCH_CONVERSATIONS = 25

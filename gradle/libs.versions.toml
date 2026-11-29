@@ -20,7 +20,6 @@ anthropic = "2.34.0"
 junit = "4.13.2"
 protobuf = "4.31.1"
 protobufPlugin = "0.9.5"
-zxing = "3.5.3"
 webkit = "1.12.1"
 billing = "9.1.0"
 playIntegrity = "1.6.0"
@@ -61,7 +60,6 @@ junit = { group = "junit", name = "junit", version.ref = "junit" }
 protobuf-java = { group = "com.google.protobuf", name = "protobuf-java", version.ref = "protobuf" }
 protobuf-protoc = { group = "com.google.protobuf", name = "protoc", version.ref = "protobuf" }
 androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
-zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 billing = { group = "com.android.billingclient", name = "billing", version.ref = "billing" }
 play-integrity = { group = "com.google.android.play", name = "integrity", version.ref = "playIntegrity" }
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }

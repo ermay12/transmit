@@ -131,7 +131,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.anthropic.java)
     implementation(libs.protobuf.java)
-    implementation(libs.zxing.core)
     implementation(libs.androidx.webkit)
     // Subscriptions. Google Play only offers subscription setup for apps whose uploaded build includes this library.
     implementation(libs.billing)

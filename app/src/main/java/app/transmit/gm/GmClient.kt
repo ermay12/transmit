@@ -22,7 +22,6 @@ import app.transmit.gm.proto.DeleteMessageResponse
 import app.transmit.gm.proto.Device
 import app.transmit.gm.proto.DeviceType
 import app.transmit.gm.proto.DownloadAttachmentRequest
-import app.transmit.gm.proto.ECDSAKeys
 import app.transmit.gm.proto.EmptyArr
 import app.transmit.gm.proto.ErrorResponse
 import app.transmit.gm.proto.GetConversationRequest
@@ -33,7 +32,6 @@ import app.transmit.gm.proto.GetThumbnailRequest
 import app.transmit.gm.proto.GetThumbnailResponse
 import app.transmit.gm.proto.IncomingRPCMessage
 import app.transmit.gm.proto.IsBugleDefaultResponse
-import app.transmit.gm.proto.KeyData
 import app.transmit.gm.proto.ListContactsResponse
 import app.transmit.gm.proto.ListConversationsRequest
 import app.transmit.gm.proto.ListConversationsResponse
@@ -54,8 +52,6 @@ import app.transmit.gm.proto.PairedData
 import app.transmit.gm.proto.RPCMessageData
 import app.transmit.gm.proto.RPCPairData
 import app.transmit.gm.proto.ReceiveMessagesRequest
-import app.transmit.gm.proto.RefreshPhoneRelayResponse
-import app.transmit.gm.proto.RegisterPhoneRelayResponse
 import app.transmit.gm.proto.RegisterRefreshRequest
 import app.transmit.gm.proto.RegisterRefreshResponse
 import app.transmit.gm.proto.RevokeRelayPairingRequest
@@ -72,7 +68,6 @@ import app.transmit.gm.proto.UpdateConversationRequest
 import app.transmit.gm.proto.UpdateConversationResponse
 import app.transmit.gm.proto.UpdateEvents
 import app.transmit.gm.proto.UploadMediaResponse
-import app.transmit.gm.proto.URLData
 import app.transmit.gm.proto.GaiaPairingErrorCode
 import app.transmit.gm.proto.GetFullSizeImageRequest
 import app.transmit.gm.proto.GetFullSizeImageResponse
@@ -125,15 +120,11 @@ internal object Gm {
     const val API_KEY = "AIzaSyCA4RsOZUFrm9whhtGosPlJLmVPnfSHKz8"
     const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36"
     const val SEC_UA = "\"Google Chrome\";v=\"152\", \"Chromium\";v=\"152\", \"Not-A.Brand\";v=\"24\""
-    const val QR_URL_BASE = "https://support.google.com/messages/?p=web_computer#?c="
-    const val QR_NETWORK = "Bugle"
 
     private const val IM = "https://instantmessaging-pa.googleapis.com"
     private const val IM_GOOGLE = "https://instantmessaging-pa.clients6.google.com"
     const val UPLOAD_URL = "$IM/upload"
     private const val PAIRING = "$IM/\$rpc/google.internal.communications.instantmessaging.v1.Pairing"
-    const val REGISTER_PHONE_RELAY = "$PAIRING/RegisterPhoneRelay"
-    const val REFRESH_PHONE_RELAY = "$PAIRING/RefreshPhoneRelay"
     const val REVOKE_RELAY_PAIRING = "$PAIRING/RevokeRelayPairing"
     // The web client (and libgm) send messaging calls to the clients6 host.
     private const val MESSAGING = "$IM_GOOGLE/\$rpc/google.internal.communications.instantmessaging.v1.Messaging"
@@ -220,7 +211,7 @@ class GmAuth(@Volatile var crypto: RequestCrypto, val refreshKey: RefreshKey, va
 }
 
 sealed interface GmEvent {
-    /** The phone scanned the QR code; [GmAuth] now holds the pairing. */
+    /** The phone accepted the pairing; [GmAuth] now holds it. */
     data class Paired(val phoneId: String) : GmEvent
     /** The phone removed this pairing. */
     data object Unpaired : GmEvent
@@ -377,40 +368,6 @@ class GmClient(
     }
 
     // ---- pairing -------------------------------------------------------------------------------
-
-    /** Registers this browser and starts listening for the phone; returns the QR code's URL. */
-    suspend fun startPairing(): String {
-        val req = AuthenticationContainer.newBuilder()
-            .setAuthMessage(AuthMessage.newBuilder().setRequestID(uuid()).setNetwork(Gm.QR_NETWORK).setConfigVersion(Gm.configVersion))
-            .setBrowserDetails(Gm.browserDetails)
-            .setKeyData(KeyData.newBuilder().setEcdsaKeys(ECDSAKeys.newBuilder().setField1(2).setEncryptedKeys(ByteString.copyFrom(auth.refreshKey.publicKeyX509))))
-            .build()
-        val resp: RegisterPhoneRelayResponse = call(Gm.REGISTER_PHONE_RELAY, req, Gm.PROTOBUF, RegisterPhoneRelayResponse.newBuilder())
-        updateToken(resp.authKeyData)
-        startPolling(loggedIn = false)
-        return qrUrl(resp.pairingKey)
-    }
-
-    /** A fresh QR code for the same pending pairing (they expire after a minute or so). */
-    suspend fun refreshPairingQr(): String {
-        val req = AuthenticationContainer.newBuilder()
-            .setAuthMessage(
-                AuthMessage.newBuilder().setRequestID(uuid()).setNetwork(Gm.QR_NETWORK)
-                    .setTachyonAuthToken(auth.tachyonToken ?: ByteString.EMPTY).setConfigVersion(Gm.configVersion),
-            )
-            .build()
-        val resp: RefreshPhoneRelayResponse = call(Gm.REFRESH_PHONE_RELAY, req, Gm.PROTOBUF, RefreshPhoneRelayResponse.newBuilder())
-        return qrUrl(resp.pairKey)
-    }
-
-    private fun qrUrl(pairingKey: ByteString): String {
-        val data = URLData.newBuilder()
-            .setPairingKey(pairingKey)
-            .setAESKey(ByteString.copyFrom(auth.crypto.aesKey))
-            .setHMACKey(ByteString.copyFrom(auth.crypto.hmacKey))
-            .build()
-        return Gm.QR_URL_BASE + Base64.getEncoder().encodeToString(data.toByteArray())
-    }
 
     /** Tells the server to forget this browser, which also removes it from the phone's paired devices. */
     suspend fun unpair() {
