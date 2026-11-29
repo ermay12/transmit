@@ -14,12 +14,12 @@ Google Analytics (section 5, and the short version) was added on 2026-11-26 for 
 analytics: app/src/main/java/app/transmit/analytics/Analytics.kt and the manifest's Firebase settings. Set the effective
 date to the day this version of the page goes live, before 1.0.3 reaches Play.
 From 1.0.6, languages_chosen also carries the practice language, native language and level picked in onboarding (added
-2026-11-29). Set the effective date when this version of the page goes live, before 1.0.6 reaches Play.
+2026-11-29). Effective November 29, 2026, the day this version of the page went live.
 -->
 
 # Transmit privacy policy
 
-**Effective date:** November 26, 2026
+**Effective date:** November 29, 2026
 
 Transmit is an Android app for language learners. It shows your Google Messages chats with AI translation and a tutor. It's made by Eric Maynard, an individual developer ("I", "me"). This policy explains what Transmit does with your data, in plain language. If anything is unclear, write to me at ermay12@gmail.com. The free week, the plans and the rules for using them are in the [terms of service](https://transmit.ermay12.workers.dev/terms).
 
