@@ -141,7 +141,7 @@ fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> U
             }
         }
         if (step == 0) {
-            Button(onClick = { Analytics.languagesChosen(); step = 1 }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.onboarding_continue)) }
+            Button(onClick = { Analytics.languagesChosen(s.targetLang, s.nativeLang, s.level.name.lowercase()); step = 1 }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.onboarding_continue)) }
         }
     }
 }

@@ -116,7 +116,7 @@ Same answers as SMS or MMS: collected yes, shared no, ephemeral no, optional, Ap
 | Required or optional | **Required** |
 | Purposes | **Analytics**, **Advertising or marketing** |
 
-- **Why collected:** `analytics/Analytics.kt` logs the setup steps: `languages_chosen`, `pairing_skipped`, `signin_opened`, `signin_left` (a step word and the page's host and path, never its query), `signin_done`, `qr_pairing_opened`, `pairing_emoji_shown`, `paired`, `onboarding_finished`, `trial_started` (the Google Ads conversion) and `trial_failed` (an error code). The SDK adds first_open, session_start, user_engagement, app_update, os_update and app_remove, with device model, OS version, app version and language. Parameters are fixed words; no message text, names, numbers, email addresses or contacts.
+- **Why collected:** `analytics/Analytics.kt` logs the setup steps: `languages_chosen` (the practice and native language codes and the level picked, from 1.0.6), `pairing_skipped`, `signin_opened`, `signin_left` (a step word and the page's host and path, never its query), `signin_done`, `pairing_emoji_shown`, `paired`, `onboarding_finished`, `trial_started` (the Google Ads conversion) and `trial_failed` (an error code). The SDK adds first_open, session_start, user_engagement, app_update, os_update and app_remove, with device model, OS version, app version and language. Parameters are fixed words; no message text, names, numbers, email addresses or contacts.
 - **Advertising or marketing:** `trial_started`, first opens and purchases are imported into Google Ads as conversions, to measure Transmit's campaigns.
 
 ### Location → Approximate location (1.0.3)

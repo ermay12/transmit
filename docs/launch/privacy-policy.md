@@ -13,6 +13,8 @@ docs/launch/data-safety.md for the code references behind each statement.
 Google Analytics (section 5, and the short version) was added on 2026-11-26 for app version 1.0.3, from branch
 analytics: app/src/main/java/app/transmit/analytics/Analytics.kt and the manifest's Firebase settings. Set the effective
 date to the day this version of the page goes live, before 1.0.3 reaches Play.
+From 1.0.6, languages_chosen also carries the practice language, native language and level picked in onboarding (added
+2026-11-29). Set the effective date when this version of the page goes live, before 1.0.6 reaches Play.
 -->
 
 # Transmit privacy policy
@@ -169,7 +171,7 @@ From version 1.0.3, the copy of Transmit from Google Play uses Google Analytics 
 
 **What is counted:**
 
-- setup steps: choosing your languages, opening Google's sign-in page, signing in, seeing the emoji to confirm, pairing (by Google sign-in or QR code), starting the free week or the reason it couldn't start, and finishing setup;
+- setup steps: choosing your languages (from version 1.0.6, which languages you picked and your level), opening Google's sign-in page, signing in, seeing the emoji to confirm, pairing (by Google sign-in or QR code), starting the free week or the reason it couldn't start, and finishing setup;
 - if you leave Google's sign-in page, the step you left it on, as a word such as "password", and that page's address without the part that can include your email address;
 - Google Analytics' own events: opening the app for the first time, sessions and time in the app, app updates and uninstalls, and Google Play purchases (the plan and its price, never your payment details).
 

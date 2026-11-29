@@ -34,8 +34,13 @@ object Analytics {
         }.onFailure { Log.w(TAG, "Firebase Analytics unavailable", it) }.getOrNull()?.takeIf { enabled }
     }
 
-    /** Onboarding: the languages step is done. */
-    fun languagesChosen() = log("languages_chosen")
+    /**
+     * Onboarding: the languages step is done, with what was picked, to see which languages are in demand. [practice] and
+     * [native] are language codes from [app.transmit.data.Languages] (such as "es" or "zh-Hans"); [level] is a
+     * [app.transmit.data.Level] name in lower case.
+     */
+    fun languagesChosen(practice: String, native: String, level: String) =
+        log("languages_chosen", "practice_language" to practice, "native_language" to native, "level" to level)
 
     /** Onboarding: "Connect later" on the Google Messages step. */
     fun pairingSkipped() = log("pairing_skipped")
