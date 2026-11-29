@@ -105,7 +105,7 @@ export function currentItem(items: PurchaseLineItem[]): PurchaseLineItem | undef
   // After the renewal Google can also list both items with the same expiryTime and order: Transmit,
   // with the auto-renewing plan and its price, and the leftover Plus item, with an empty one. Among
   // items ending in the same period, prefer the billed plan, then the item that replaced another, then
-  // the later end, and only then the first listed (crediting Plus's $9.00 for a $5.99 order would be wrong).
+  // the later end, and only then the first listed (crediting Plus's $9.00 for a $4.99 order would be wrong).
   const latest = Math.max(...pool.map(itemEnd));
   const tied = pool.filter((it) => itemEnd(it) >= latest - SAME_PERIOD_SLACK_MS);
   let item = tied[0];

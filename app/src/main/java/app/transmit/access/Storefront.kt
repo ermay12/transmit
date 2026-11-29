@@ -26,7 +26,7 @@ interface Storefront {
     suspend fun launch(activity: Activity, tier: Tier, plan: PurchasePlan): LaunchResult
 }
 
-/** A plan as Play sells it: [price] is formatted for the user's country, e.g. "$5.99". */
+/** A plan as Play sells it: [price] is formatted for the user's country, e.g. "$4.99". */
 data class PlanOffer(val tier: Tier, val price: String)
 
 data class OwnedPurchase(

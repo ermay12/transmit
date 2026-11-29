@@ -157,7 +157,7 @@ class FakeStorefront(private val fake: FakeAccessBackend) : Storefront {
 
     override suspend fun offers(): Map<Tier, PlanOffer> {
         delay(300)
-        return mapOf(Tier.STANDARD to PlanOffer(Tier.STANDARD, "$5.99"), Tier.PLUS to PlanOffer(Tier.PLUS, "$11.99"))
+        return mapOf(Tier.STANDARD to PlanOffer(Tier.STANDARD, "$4.99"), Tier.PLUS to PlanOffer(Tier.PLUS, "$9.99"))
     }
 
     override suspend fun purchases(): List<OwnedPurchase> = listOfNotNull(
