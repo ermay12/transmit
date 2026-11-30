@@ -20,6 +20,7 @@ import app.transmit.ai.Feedback
 import app.transmit.ai.PromptContext
 import app.transmit.ai.Purpose
 import app.transmit.ai.TranslationManager
+import app.transmit.analytics.Analytics
 import app.transmit.data.AppSettings
 import app.transmit.data.ContactInfo
 import app.transmit.data.Language
@@ -445,6 +446,14 @@ class ChatViewModel(
     )
 
     init {
+        // Milestones for the funnel after setup; the demo's sample chats don't count.
+        if (!c.demo) {
+            Analytics.firstChatOpened()
+            if (!Analytics.done(Analytics.FIRST_TRANSLATION_SEEN)) viewModelScope.launch {
+                items.first { list -> list.any { !it.message.outgoing && it.translation != null && !it.showOriginal } }
+                Analytics.firstTranslationSeen()
+            }
+        }
         viewModelScope.launch {
             val r = c.messaging.recipientsForThread(threadId)
             recipients.value = r
@@ -1067,6 +1076,7 @@ class ChatViewModel(
                 c.sender.sendToThread(threadId, st.native, st.attachments, replyTo = st.replyTo?.messageId) { key ->
                     if (targetText != null && eff != null) c.translations.storeSelf(key, threadId, eff.target, targetText, romanized)
                 }
+                if (!c.demo) Analytics.firstMessageSent(translated = targetText != null)
                 compose.value = ComposeUi()
                 c.dao.deleteDraft(threadId)
             } catch (e: Exception) {

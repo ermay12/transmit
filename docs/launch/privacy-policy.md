@@ -15,11 +15,14 @@ analytics: app/src/main/java/app/transmit/analytics/Analytics.kt and the manifes
 date to the day this version of the page goes live, before 1.0.3 reaches Play.
 From 1.0.6, languages_chosen also carries the practice language, native language and level picked in onboarding (added
 2026-11-29). Effective November 29, 2026, the day this version of the page went live.
+From 1.0.7 (added 2026-11-30): pairing_failed (an error word and the stage), demo_opened, the once-per-install
+milestones first_chat_opened, first_translation_seen and first_message_sent (translated yes/no), and the tester user
+property. Set the effective date to the day this version goes live, before 1.0.7 reaches Play.
 -->
 
 # Transmit privacy policy
 
-**Effective date:** November 29, 2026
+**Effective date:** November 30, 2026
 
 Transmit is an Android app for language learners. It shows your Google Messages chats with AI translation and a tutor. It's made by Eric Maynard, an individual developer ("I", "me"). This policy explains what Transmit does with your data, in plain language. If anything is unclear, write to me at ermay12@gmail.com. The free week, the plans and the rules for using them are in the [terms of service](https://transmit.ermay12.workers.dev/terms).
 
@@ -171,8 +174,10 @@ From version 1.0.3, the copy of Transmit from Google Play uses Google Analytics 
 
 **What is counted:**
 
-- setup steps: choosing your languages (from version 1.0.6, which languages you picked and your level), opening Google's sign-in page, signing in, seeing the emoji to confirm, pairing (by Google sign-in or QR code), starting the free week or the reason it couldn't start, and finishing setup;
+- setup steps: choosing your languages (from version 1.0.6, which languages you picked and your level), opening Google's sign-in page, signing in, seeing the emoji to confirm, pairing (by Google sign-in or QR code), the reason pairing failed as a word such as "no_phone" (from version 1.0.7), starting the free week or the reason it couldn't start, and finishing setup;
 - if you leave Google's sign-in page, the step you left it on, as a word such as "password", and that page's address without the part that can include your email address;
+- from version 1.0.7, a few first times after setup, each counted once: opening one of your chats, seeing a translated message, and sending a message (and whether you wrote it in the language you're practicing), plus opening the demo with its sample chats;
+- whether the phone is marked as a tester's (mine and my family's), so I can leave our own use out of the counts;
 - Google Analytics' own events: opening the app for the first time, sessions and time in the app, app updates and uninstalls, and Google Play purchases (the plan and its price, never your payment details).
 
 With these, Google receives an ID that Google Analytics creates for this installation of Transmit, your phone's model, its Android version, the app version and its language. Google derives an approximate location (such as your country or city) from your masked IP address.

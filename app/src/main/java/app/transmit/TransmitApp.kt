@@ -136,7 +136,9 @@ class AppContainer(val context: Context) {
     private var demo: DemoSession? = null
 
     /** The reviewer demo's sample chats: the open demo's, or a fresh one. */
-    fun startDemo(): Workspace = synchronized(demoLock) { (demo ?: DemoSession(this).also { demo = it }).workspace }
+    fun startDemo(): Workspace = synchronized(demoLock) {
+        (demo ?: DemoSession(this).also { demo = it; Analytics.demoOpened() }).workspace
+    }
 
     /** Leaves the demo that [workspace] belongs to, discarding everything in it. */
     fun endDemo(workspace: Workspace) = synchronized(demoLock) {
@@ -196,8 +198,9 @@ class TransmitApp : Application(), Configuration.Provider, SingletonImageLoader.
 
     override fun onCreate() {
         super.onCreate()
-        // The setup funnel: only the Play copy counts it (a GitHub APK sends nothing), and debug builds for testing.
-        Analytics.start(this, enabled = BuildConfig.DEBUG || PlayAccessBackend.installedFromPlay(this))
+        // The setup funnel: only the Play copy counts it (a GitHub APK sends nothing), and debug builds for testing,
+        // marked as a tester's so they never count as a real user.
+        Analytics.start(this, enabled = BuildConfig.DEBUG || PlayAccessBackend.installedFromPlay(this), alwaysTester = BuildConfig.DEBUG)
         container = AppContainer(this)
         container.notifier.createChannels()
         container.shortcuts.start(container.scope)

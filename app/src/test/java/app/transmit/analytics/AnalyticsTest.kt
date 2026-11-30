@@ -2,6 +2,7 @@ package app.transmit.analytics
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AnalyticsTest {
@@ -41,5 +42,16 @@ class AnalyticsTest {
         // No Firebase in unit tests: logging must be a no-op, not a crash.
         Analytics.trialStarted()
         Analytics.googleSignInLeft("$g/v3/signin/challenge/pwd")
+        Analytics.pairingFailed("no_phone", "find_phone")
+        Analytics.firstChatOpened()
+        Analytics.firstMessageSent(translated = true)
+        Analytics.setTester(true)
+        assertFalse(Analytics.isTester)
+    }
+
+    @Test
+    fun milestonesCountAsDoneBeforeStart() {
+        // So nothing sets up a watch for a milestone that can't be sent.
+        assertTrue(Analytics.done(Analytics.FIRST_TRANSLATION_SEEN))
     }
 }

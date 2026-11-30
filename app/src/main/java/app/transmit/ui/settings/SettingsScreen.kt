@@ -3,8 +3,10 @@ package app.transmit.ui.settings
 import androidx.compose.ui.res.pluralStringResource
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Code
@@ -102,7 +104,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -112,6 +119,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.transmit.BuildConfig
 import app.transmit.ai.ProviderType
 import app.transmit.ai.usd
+import app.transmit.analytics.Analytics
 import app.transmit.data.AppSettings
 import app.transmit.data.ChatDefaults
 import app.transmit.data.Level
@@ -294,9 +302,24 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(16.dp))
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Long-pressing the version marks this phone as a tester's (the developer's or family's), so its use
+                // isn't counted as a real user's in Google Analytics.
+                var tester by remember { mutableStateOf(Analytics.isTester) }
+                val haptics = LocalHapticFeedback.current
+                val toggleTester = {
+                    Analytics.setTester(!tester)
+                    tester = Analytics.isTester
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    Toast.makeText(context, if (tester) R.string.settings_tester_on else R.string.settings_tester_off, Toast.LENGTH_LONG).show()
+                }
+                val testerLabel = stringResource(if (tester) R.string.settings_tester_unmark else R.string.settings_tester_mark)
                 Text(
-                    "Transmit ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+                    "Transmit ${BuildConfig.VERSION_NAME}" + if (tester) " · ${stringResource(R.string.settings_tester)}" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                        .pointerInput(Unit) { detectTapGestures(onLongPress = { toggleTester() }) }
+                        .semantics { onLongClick(testerLabel) { toggleTester(); true } },
                 )
                 // Required by the GNU AGPL: anyone using the app can get its source.
                 TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_URL))) } }) {

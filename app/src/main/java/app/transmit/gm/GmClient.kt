@@ -238,6 +238,12 @@ class GmHttpException(val code: Int, val error: ErrorResponse?) :
 
 class PhoneNotRespondingException : GmException("Your phone isn't responding. Check that it's online.")
 
+/**
+ * Google-account pairing stopped for a known reason. [message] is shown to the user; [reason] is a fixed word for
+ * analytics (never the message, which can change or be translated).
+ */
+class PairingException(val reason: String, message: String) : GmException(message)
+
 /** A step of Google-account pairing the user can see: the emoji to tap on the phone. */
 class GooglePairing internal constructor(val emoji: String, internal val session: GaiaPairingSession)
 
@@ -416,14 +422,15 @@ class GmClient(
         skipPhones: Set<String> = emptySet(),
         onPhone: (id: String, count: Int) -> Unit = { _, _ -> },
     ): GooglePairing {
-        check(auth.cookies.containsKey("SAPISID")) { "Sign in to Google first" }
+        if (!auth.cookies.containsKey("SAPISID")) throw PairingException("no_sign_in", "Sign in to Google first")
         val resp = signInGaia()
         updateToken(resp.tokenData)
         val device = resp.deviceData.deviceWrapper.device
         auth.browser = device
         auth.mobile = device.toBuilder().setSourceID(device.sourceID.lowercase()).build()
         val phones = gaiaPhones(resp, lastPhone)
-        if (phones.isEmpty()) throw GmException(
+        if (phones.isEmpty()) throw PairingException(
+            "no_phone",
             "No phone is set up for Google account pairing. On your phone, open Google Messages, tap your profile picture, then Device pairing.",
         )
         val phone = phones.firstOrNull { it !in skipPhones } ?: phones.first()
@@ -432,13 +439,13 @@ class GmClient(
         auth.destRegId = phone
         // The phone's answers arrive over the long poll, so it must be listening before we ask.
         startPolling(loggedIn = false)
-        withTimeoutOrNull(20_000) { pollConnected.await() } ?: throw GmException("Couldn't reach Google Messages")
+        withTimeoutOrNull(20_000) { pollConnected.await() } ?: throw PairingException("unreachable", "Couldn't reach Google Messages")
         val session = GaiaPairingSession(phone)
         gaiaSession = session
         val init = session.prepare()
         val serverInit = try {
             withTimeoutOrNull(20_000) { sendGaia(session, ActionType.CREATE_GAIA_PAIRING_CLIENT_INIT, init) }
-                ?: throw GmException("Your phone didn't answer. Open Google Messages on it, check it's online, and try again.")
+                ?: throw PairingException("phone_silent", "Your phone didn't answer. Open Google Messages on it, check it's online, and try again.")
         } catch (e: Exception) {
             cancelGooglePairing()
             throw e
@@ -507,16 +514,18 @@ class GmClient(
         }
     }
 
-    private fun gaiaError(resp: GaiaPairingResponseContainer) = GmException(
-        when (resp.finishErrorCode) {
-            GaiaPairingErrorCode.WRONG_VERIFICATION_CODE_SELECTED -> "A different emoji was picked on the phone. Try again."
-            GaiaPairingErrorCode.USER_CANCELED_VERIFICATION, GaiaPairingErrorCode.USER_DENIED_VERIFICATION_NOT_ME ->
-                "Pairing was cancelled on the phone."
-            GaiaPairingErrorCode.REQUEST_OUT_OF_DATE, GaiaPairingErrorCode.REQUEST_NOT_RECEIVED_QUICKLY,
-            GaiaPairingErrorCode.VERIFICATION_TIMED_OUT -> "Pairing timed out. Try again."
-            else -> "Google Messages couldn't pair (${resp.finishErrorType}/${resp.finishErrorCode})."
-        },
-    )
+    private fun gaiaError(resp: GaiaPairingResponseContainer) = when (resp.finishErrorCode) {
+        GaiaPairingErrorCode.WRONG_VERIFICATION_CODE_SELECTED -> PairingException("wrong_emoji", "A different emoji was picked on the phone. Try again.")
+        GaiaPairingErrorCode.USER_CANCELED_VERIFICATION, GaiaPairingErrorCode.USER_DENIED_VERIFICATION_NOT_ME ->
+            PairingException("declined_on_phone", "Pairing was cancelled on the phone.")
+        GaiaPairingErrorCode.REQUEST_OUT_OF_DATE, GaiaPairingErrorCode.REQUEST_NOT_RECEIVED_QUICKLY,
+        GaiaPairingErrorCode.VERIFICATION_TIMED_OUT -> PairingException("timed_out", "Pairing timed out. Try again.")
+        // The enum's own name (a fixed word from the protocol), or its number if this build doesn't know it.
+        else -> PairingException(
+            "gaia_" + (resp.finishErrorCode.takeIf { it != GaiaPairingErrorCode.UNRECOGNIZED }?.name?.lowercase() ?: resp.finishErrorCodeValue.toString()),
+            "Google Messages couldn't pair (${resp.finishErrorType}/${resp.finishErrorCode}).",
+        )
+    }
 
     // ---- auth token ------------------------------------------------------------------------------
 

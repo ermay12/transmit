@@ -25,6 +25,12 @@
     <string name="action_cancel">Cancel</string>
     <!-- Privacy (Google Play's User Data policy): the policy link, and what happens to messages sent to the AI. -->
     <string name="privacy_policy">Privacy policy</string>
+    <!-- The hidden tester switch: long-press the version line in Settings. -->
+    <string name="settings_tester">tester</string>
+    <string name="settings_tester_mark">Mark as a tester\'s phone</string>
+    <string name="settings_tester_unmark">Unmark as a tester\'s phone</string>
+    <string name="settings_tester_on">Marked as a tester\'s phone: its use won\'t count as a user\'s</string>
+    <string name="settings_tester_off">No longer marked as a tester\'s phone</string>
     <!-- Wherever the free week or a plan can start. Matches the privacy policy: no prompt logging, no training. -->
     <string name="ai_disclosure_managed">Messages you translate, listen to or ask the tutor about are sent to our AI provider to process them. They aren\'t stored or used for training.</string>
     <!-- The own-key dialog, for the provider picked (%1$s). Transmit can't speak for that provider, so its terms decide. -->

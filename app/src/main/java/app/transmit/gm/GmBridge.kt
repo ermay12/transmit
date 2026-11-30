@@ -3,6 +3,7 @@ package app.transmit.gm
 import android.util.Base64
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import app.transmit.analytics.Analytics
 import app.transmit.data.ContactsRepository
 import app.transmit.data.KeyVault
 import app.transmit.data.db.GmConversationEntity
@@ -33,6 +34,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.Collections
 import app.transmit.gm.proto.Message as GmMessage
 
@@ -62,6 +64,18 @@ sealed interface BridgeState {
 }
 
 class NotConnectedException : GmException("Not connected to Google Messages")
+
+/**
+ * Why a Google-account pairing failed, as a fixed word for [Analytics.pairingFailed]: never the exception's message,
+ * which can carry server text.
+ */
+internal fun pairingFailureReason(e: Throwable): String = when (e) {
+    is PairingException -> e.reason
+    is GmHttpException -> if (e.code == 401 || e.code == 403) "signin_rejected" else "http_${e.code}"
+    is PhoneNotRespondingException -> "phone_silent"
+    is IOException -> "network"
+    else -> "other"
+}
 
 /**
  * Keeps Transmit attached to Google Messages on the phone: pairing, the connection, and a local
@@ -222,6 +236,7 @@ class GmBridge(
             val c = newClient(auth)
             client = c
             var phones = 0
+            var emojiShown = false
             try {
                 val pairing = c.startGooglePairing(secrets.get(LAST_PHONE_KEY), askedPhones) { id, count ->
                     phones = count
@@ -229,12 +244,14 @@ class GmBridge(
                     askedPhones = if (askedPhones.size + 1 >= count) setOf(id) else askedPhones + id
                 }
                 _state.value = BridgeState.Pairing(google = true, emoji = pairing.emoji, phones = phones)
+                emojiShown = true
                 c.finishGooglePairing(pairing)
                 clearWebSignIn()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Google pairing failed", e)
+                Analytics.pairingFailed(pairingFailureReason(e), if (emojiShown) "confirm" else "find_phone")
                 c.close()
                 if (client === c) client = null
                 val reason = (e as? GmHttpException)?.takeIf { it.code == 401 || it.code == 403 }

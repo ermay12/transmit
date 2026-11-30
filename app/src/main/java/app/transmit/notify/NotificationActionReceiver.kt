@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.core.app.RemoteInput
+import app.transmit.analytics.Analytics
 import app.transmit.app
 import app.transmit.smart.SmartActions
 import kotlinx.coroutines.launch
@@ -36,6 +37,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         val sent = text.isNotEmpty() && runCatching { container.sender.sendToThread(threadId, text) }
                             .onFailure { Log.w("NotificationAction", "Reply not sent", it) }.isSuccess
                         if (sent) {
+                            // A reply from the notification is typed as is: nothing is translated.
+                            Analytics.firstMessageSent(translated = false)
                             // The notification stays, with the reply after what it showed; then the chat counts as read.
                             container.notifier.replied(threadId, text)
                             container.messaging.markThreadRead(threadId)
