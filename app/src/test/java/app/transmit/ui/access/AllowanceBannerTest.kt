@@ -45,7 +45,7 @@ class AllowanceBannerTest {
     fun anEndedFreeWeekHasOneNameAndStays() {
         for (reason in listOf(EndReason.TRIAL_EXPIRED, EndReason.TRIAL_USED_UP)) {
             val b = allowanceBanner(AiAccess.Ended(reason), null)!!
-            assertEquals(listOf("Your free week has ended", "Subscribe to keep translating.", "Subscribe"), b.texts())
+            assertEquals(listOf("Your free week has ended", "Subscribe or use your own AI key to keep translating.", "Subscribe"), b.texts())
             assertNull(b.dismiss)
         }
         // A free week whose AI is spent reads the same before it's marked ended.
@@ -61,12 +61,13 @@ class AllowanceBannerTest {
     }
 
     @Test
-    fun onAPlayInstallAnEndedPlanOffersOnlySubscribe() {
+    fun onAPlayInstallAnEndedPlanOffersSubscribeThenTheUsersOwnKey() {
         val stopped = EndReason.entries.map { allowanceBanner(AiAccess.Ended(it), null)!! } + allowanceBanner(trial, used(100))!!
         for (b in stopped) {
             assertEquals(R.string.plan_subscribe, b.action)
             assertEquals(BannerAction.PLANS, b.does)
-            assertFalse(b.ownKeyLink)
+            // Paying is never the only way on.
+            assertTrue(b.ownKeyLink)
         }
     }
 
@@ -118,16 +119,18 @@ class AllowanceBannerTest {
         // Day one stays quiet.
         assertNull(freeWeekBanner(week, start))
         assertNull(freeWeekBanner(week, start + day - 1))
-        // Day two onwards: the days left, then the plans.
+        // Day two onwards: the days left, then the plans, and the user's own key so paying isn't the only way on.
         val days = freeWeekBanner(week, start + day)!!
         assertEquals(listOf("Free week: 6 days left", "See plans"), days.texts())
         assertEquals(BannerDismiss.FREE_WEEK_DAYS, days.dismiss)
         assertEquals(BannerAction.PLANS, days.does)
+        assertTrue(days.ownKeyLink)
         assertEquals("Free week: 2 days left", TestStrings.resolve(freeWeekBanner(week, start + 5 * day + 1)!!.title))
         // The last 24 hours: a notice of its own, so dismissing the days-left one doesn't hide it.
         val last = freeWeekBanner(week, start + 6 * day)!!
-        assertEquals(listOf("Last day of your free week", "Subscribe to keep translating.", "See plans"), last.texts())
+        assertEquals(listOf("Last day of your free week", "Subscribe or use your own AI key to keep translating.", "See plans"), last.texts())
         assertEquals(BannerDismiss.FREE_WEEK_LAST_DAY, last.dismiss)
+        assertTrue(last.ownKeyLink)
         // Over, not a free week, or nothing to buy: nothing.
         assertNull(freeWeekBanner(week, start + 7 * day))
         assertNull(freeWeekBanner(standard, start + 3 * day))

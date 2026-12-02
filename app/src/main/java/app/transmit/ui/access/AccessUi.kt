@@ -344,8 +344,8 @@ fun AiBlockDialog(
         },
         dismissButton = {
             Row {
-                // The user's own key, second to the free week or the Play version. An ended plan offers only Subscribe.
-                val ownKey = if (canBuy) block == AiBlock.NotSetUp && trial is TrialUi.Failed else needsPlan
+                // The user's own key, second to Subscribe, the free week (when it can't start) or the Play version.
+                val ownKey = needsPlan && (!canBuy || block != AiBlock.NotSetUp || trial is TrialUi.Failed)
                 if (ownKey) TextButton(onClick = onOwnKey) { Text(stringResource(R.string.access_own_key)) }
                 TextButton(onClick = onDismiss) { Text(stringResource(content.dismiss)) }
             }
@@ -364,9 +364,9 @@ private fun blockTitle(block: AiBlock): UiText = UiText.res(
 
 /**
  * What a chat's translate icons and actions open while translation is off: a small sheet to turn it on. With no AI
- * set up it offers the free week; once the free week or a subscription has ended, only Subscribe. A copy not installed
- * from Play can buy neither, so it offers the Play version, then the user's own key. A free week that can't start says
- * why, in place.
+ * set up it offers the free week; once the free week or a subscription has ended, Subscribe, then the user's own key.
+ * A copy not installed from Play can buy neither, so it offers the Play version, then the user's own key. A free week
+ * that can't start says why, in place.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -398,7 +398,10 @@ fun TurnOnTranslationSheet(
             val failed = trial as? TrialUi.Failed
             when {
                 !canBuy -> GetOnPlay(subscribe = ended != null, onOwnKey = onOwnKey)
-                ended != null -> Button(onClick = onPlans, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_subscribe)) }
+                ended != null -> {
+                    Button(onClick = onPlans, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_subscribe)) }
+                    TextButton(onClick = onOwnKey, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(stringResource(R.string.access_own_key)) }
+                }
                 failed != null -> TrialFailure(failed.error, onSubscribe = onPlans, onOwnKey = onOwnKey, onRetry = onStartTrial)
                 else -> {
                     Button(onClick = onStartTrial, enabled = trial != TrialUi.Starting, modifier = Modifier.fillMaxWidth()) {
@@ -581,8 +584,10 @@ fun allowanceBanner(access: AiAccess?, allowance: AllowanceView?, canBuy: Boolea
 /**
  * Home's notice that the free week is running, from its second day. The free week starts on its own when the user
  * pairs, with nothing to agree to, so this is where they learn of it and of the plans before it ends; the first day
- * stays quiet. The last day has a notice of its own, which shows even if the days-left one was dismissed. Null for
- * anything but a free week, and where nothing can be bought. [allowanceBanner] comes first when it has something.
+ * stays quiet. It offers the user's own key beside the plans, so no one is left thinking paying is the only way on
+ * (the free week stays, for a switch back). The last day has a notice of its own, which shows even if the days-left
+ * one was dismissed. Null for anything but a free week, and where nothing can be bought. [allowanceBanner] comes
+ * first when it has something.
  */
 fun freeWeekBanner(access: AiAccess?, now: Long, canBuy: Boolean = true): AllowanceBannerContent? {
     val trial = access as? AiAccess.Trial ?: return null
@@ -593,11 +598,11 @@ fun freeWeekBanner(access: AiAccess?, now: Long, canBuy: Boolean = true): Allowa
         left <= 0 || sinceStart < DAY_MS -> null
         left <= DAY_MS -> AllowanceBannerContent(
             UiText.res(R.string.banner_free_week_last), UiText.res(R.string.banner_subscribe_to_keep), R.string.banner_see_plans,
-            BannerDismiss.FREE_WEEK_LAST_DAY,
+            BannerDismiss.FREE_WEEK_LAST_DAY, ownKeyLink = true,
         )
         else -> AllowanceBannerContent(
             UiText.res(R.string.banner_free_week_days, ((left + DAY_MS - 1) / DAY_MS).toInt()), null, R.string.banner_see_plans,
-            BannerDismiss.FREE_WEEK_DAYS,
+            BannerDismiss.FREE_WEEK_DAYS, ownKeyLink = true,
         )
     }
 }
@@ -605,9 +610,9 @@ fun freeWeekBanner(access: AiAccess?, now: Long, canBuy: Boolean = true): Allowa
 private const val DAY_MS = 86_400_000L
 
 /**
- * The managed AI has stopped: only Subscribe. Where nothing can be bought, the Play version, then the user's own key,
- * so the banner is never a dead end. It can't be dismissed.
+ * The managed AI has stopped: Subscribe, then the user's own key, so paying is never the only way on. Where nothing can
+ * be bought, the Play version, then the user's own key, so the banner is never a dead end. It can't be dismissed.
  */
 private fun stopped(@StringRes title: Int, canBuy: Boolean) =
-    if (canBuy) AllowanceBannerContent(UiText.res(title), UiText.res(R.string.banner_subscribe_to_keep), R.string.plan_subscribe, null)
+    if (canBuy) AllowanceBannerContent(UiText.res(title), UiText.res(R.string.banner_subscribe_to_keep), R.string.plan_subscribe, null, ownKeyLink = true)
     else AllowanceBannerContent(UiText.res(title), UiText.res(R.string.play_needed_subscribe), R.string.play_get, null, BannerAction.GET_PLAY, ownKeyLink = true)

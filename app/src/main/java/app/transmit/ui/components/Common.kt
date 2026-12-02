@@ -4,6 +4,8 @@ import android.net.Uri
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -130,7 +132,7 @@ fun StatusBanner(
     onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     onDismiss: (() -> Unit)? = null,
-    /** A second, quieter choice beside the button. */
+    /** A second, quieter choice beside the button (under it when there's no room). */
     secondary: String? = null,
     onSecondary: (() -> Unit)? = null,
 ) {
@@ -151,9 +153,12 @@ fun StatusBanner(
                 body?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer) }
                 if (stacked) {
                     Spacer(Modifier.height(8.dp))
-                    FilledTonalButton(onClick = onAction!!) { Text(action!!) }
-                    if (hasSecondary) {
-                        androidx.compose.material3.TextButton(onClick = onSecondary!!) { Text(secondary!!, color = MaterialTheme.colorScheme.onPrimaryContainer) }
+                    // Side by side where they fit, the second under the first where they don't.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilledTonalButton(onClick = onAction!!) { Text(action!!) }
+                        if (hasSecondary) {
+                            androidx.compose.material3.TextButton(onClick = onSecondary!!) { Text(secondary!!, color = MaterialTheme.colorScheme.onPrimaryContainer) }
+                        }
                     }
                 }
             }

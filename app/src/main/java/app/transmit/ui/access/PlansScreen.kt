@@ -357,6 +357,13 @@ fun PlansScreen(vm: PlansViewModel, onBack: () -> Unit, onOwnKey: () -> Unit) {
                     )
                 }
             }
+            // Before paying, the other way on: the user's own key. Not for a subscriber, nor someone already on theirs.
+            if (owned == null && current != AiAccess.Byok) {
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = onOwnKey, enabled = !busy, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text(stringResource(R.string.access_own_key))
+                }
+            }
 
             Spacer(Modifier.height(16.dp))
             Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {

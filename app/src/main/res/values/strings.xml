@@ -7,7 +7,8 @@
     <string name="access_start_trial">Start your free week</string>
     <string name="access_trial_subtext">7 days free. No card needed.</string>
     <string name="access_own_key">Use my own AI key</string>
-    <string name="access_keep_going">Subscribe to keep translating and getting help with your replies.</string>
+    <!-- Paying is never the only way on: the user's own key is offered wherever this shows. -->
+    <string name="access_keep_going">Subscribe or use your own AI key to keep translating and getting help with your replies.</string>
     <string name="access_month_used">You\'ve used this month\'s AI</string>
     <string name="access_in_use_elsewhere">Your subscription is in use on another device</string>
     <string name="access_use_here">Use it here</string>
@@ -139,7 +140,7 @@
 
     <!-- Home banners. -->
     <string name="banner_starting">Starting…</string>
-    <string name="banner_subscribe_to_keep">Subscribe to keep translating.</string>
+    <string name="banner_subscribe_to_keep">Subscribe or use your own AI key to keep translating.</string>
     <string name="banner_trial_nearly">You\'ve used %1$d%% of your free week\'s AI</string>
     <string name="banner_trial_nearly_body">Subscribe to keep translating after it runs out.</string>
     <string name="banner_month_nearly">You\'ve used %1$d%% of this month\'s AI</string>

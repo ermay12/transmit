@@ -462,9 +462,13 @@ private fun PlanCard(
                 is AiAccess.Subscribed -> Unit
                 is AiAccess.Ended -> {
                     PlanTitle(stringResource(AccessText.ended(access.reason)), stringResource(R.string.access_keep_going))
-                    // Only Subscribe: the user's own key stays under Advanced.
-                    if (vm.canBuy) Button(onClick = onPlans, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_subscribe)) }
-                    else GetOnPlay(subscribe = true, onOwnKey = onOwnKey)
+                    if (vm.canBuy) {
+                        Button(onClick = onPlans, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_subscribe)) }
+                        // Not only under Advanced: paying is never the only way on.
+                        TextButton(onClick = onOwnKey, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(stringResource(R.string.access_own_key)) }
+                    } else {
+                        GetOnPlay(subscribe = true, onOwnKey = onOwnKey)
+                    }
                 }
                 AiAccess.Byok -> {
                     val s by vm.settings.collectAsStateWithLifecycle()
