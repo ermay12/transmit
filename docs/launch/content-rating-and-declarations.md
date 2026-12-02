@@ -176,9 +176,9 @@ These aren't form answers, but reviewers check them, and the forms above assume 
 
 Paste into Play Console → App content → App access ("All or some functionality is restricted" → add instructions):
 
-**Before submitting the release that renames step 2 to "Pair with Google Messages"** (the simplified onboarding planned on 2026-12-01), paste this text into App access again. It names both headings, so it fits the build in review and the one before it. Without it, reviewers look for "Connect your messages", can't find the demo, and the release is likely rejected.
+Play calls this section "Sign in details" now; the entry is named "Demo mode", and the text goes in "Any other information required to access your app", which takes at most **500 characters** (the text below, with the key, is 499). Updated in Play Console on 2026-12-02 for 1.0.8, which renames step 2 to "Pair with Google Messages". It names both headings, so it fits the build in review and the one before it. If the heading changes again, update this before submitting that release, or reviewers can't find the demo.
 
-> No login or pairing needed. On onboarding step 2, long-press the heading "Pair with Google Messages" (called "Connect your messages" in 1.0.7 and earlier). A demo inbox labelled DEMO opens, with sample chats in Spanish and one group. Tap "Start your free week". If it can't start on your device, go to Settings > Advanced > Use my own AI key, choose OpenRouter, paste the key below and tap Save. Tap a bubble to see the original, long-press it for Explain, and type a reply to translate or check it. "Exit demo" or Back returns to onboarding.
+> No login or pairing needed. On onboarding step 2, long-press the heading "Pair with Google Messages" ("Connect your messages" before 1.0.8). A demo inbox labelled DEMO opens, with sample chats in Spanish. Tap "Start your free week". If it can't start, go to Settings > Advanced > Use my own AI key, choose OpenRouter, paste the key below and tap Save. "Exit demo" or Back returns to onboarding.
 >
 > OpenRouter key for reviewers: [REVIEW KEY]
 
