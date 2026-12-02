@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -102,10 +104,10 @@ class HomeViewModel(private val c: Workspace) : ViewModel() {
     }
 
     /**
-     * Reaction snippet key → key of the message it reacts to (null when not found), so the preview
-     * can quote that message's translation. Found in the background; a reaction's target never changes.
+     * Reaction snippet key → key of the message it reacts to, so the preview can quote that message's translation.
+     * Found in the background; a reaction's target never changes. One not found yet isn't kept, so it's looked for again.
      */
-    private val reactionTargets = MutableStateFlow<Map<String, String?>>(emptyMap())
+    private val reactionTargets = MutableStateFlow<Map<String, String>>(emptyMap())
 
     private val snippetTranslations = combine(conversations.filterNotNull(), reactionTargets) { list, targets ->
         list.flatMap { conv -> listOfNotNull(conv.snippetKey, conv.snippetKey?.let(targets::get)) }.take(900)
@@ -173,7 +175,10 @@ class HomeViewModel(private val c: Workspace) : ViewModel() {
             c.messaging.changes.debounce(250).collect { refresh() }
         }
         viewModelScope.launch(Dispatchers.IO) {
-            conversations.filterNotNull().collect { list -> findReactionTargets(list) }
+            // Again as messages arrive: right after pairing, conversations come before their messages, so a reaction's
+            // target isn't downloaded yet and its preview would quote the original.
+            merge(conversations.filterNotNull(), c.messaging.changes.debounce(500).mapNotNull { conversations.value })
+                .collect { list -> findReactionTargets(list) }
         }
         // The first screenful's previews in the language being practiced, without opening a chat: right after
         // pairing, this is the first translation the user sees. Once AI is available, and again as the list changes.
@@ -216,7 +221,7 @@ class HomeViewModel(private val c: Workspace) : ViewModel() {
         val found = list.mapNotNull { conv ->
             val key = conv.snippetKey?.takeIf { it !in known } ?: return@mapNotNull null
             val r = Reactions.parse(conv.snippet)?.takeIf { it.quoted != null } ?: return@mapNotNull null
-            key to c.messaging.reactionTarget(conv.threadId, conv.date, r)?.key
+            c.messaging.reactionTarget(conv.threadId, conv.date, r)?.key?.let { key to it }
         }
         if (found.isNotEmpty()) reactionTargets.update { it + found }
     }
