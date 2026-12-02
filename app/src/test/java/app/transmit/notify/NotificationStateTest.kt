@@ -22,8 +22,12 @@ class NotificationStateTest {
         when (it) {
             is Line.Received -> it.message.body
             is Line.Replied -> "You: ${it.text}"
+            is Line.Reacted -> "${it.emoji} on ${it.target}"
         }
     }
+
+    private fun reaction(emoji: String, target: String = "gmine", from: String = ANA, at: Long) =
+        Line.Reacted(target, from, emoji, photomoji = false, at = at)
 
     @Test
     fun unreadMessagesStackOldestFirst() {
@@ -114,6 +118,49 @@ class NotificationStateTest {
         // A second reply starts over: what it showed then stays through the echo.
         state.replied(THREAD, state.lines(THREAD, emptyList()), "See you", at = 3_500)
         assertFalse(state.goesOnReadElsewhere(THREAD, emptyList()))
+    }
+
+    @Test
+    fun aReactionShowsAmongTheMessagesByTime() {
+        state.reacted(THREAD, reaction("❤️", at = 1_500))
+        assertEquals(listOf("Message 1", "❤️ on gmine", "Message 2"), state.lines(THREAD, listOf(received(2), received(1))).described())
+        // With nothing unread, the reaction is the notification.
+        assertEquals(listOf("❤️ on gmine"), state.lines(THREAD, emptyList()).described())
+    }
+
+    @Test
+    fun aPersonsNewReactionToAMessageReplacesTheirLastOne() {
+        state.reacted(THREAD, reaction("👍", at = 1_000))
+        state.reacted(THREAD, reaction("😂", from = BEN, at = 1_100))
+        state.reacted(THREAD, reaction("👍", target = "gother", at = 1_200))
+        state.reacted(THREAD, reaction("❤️", at = 1_300))
+        assertEquals(listOf("😂 on gmine", "👍 on gother", "❤️ on gmine"), state.lines(THREAD, emptyList()).described())
+    }
+
+    @Test
+    fun reactionsGoWithTheNotification() {
+        state.reacted(THREAD, reaction("❤️", at = 1_000))
+        state.reacted(OTHER, reaction("👍", at = 1_000))
+        state.gone(THREAD)
+        assertEquals(emptyList<Line>(), state.lines(THREAD, emptyList()))
+        assertEquals(listOf("👍 on gmine"), state.lines(OTHER, emptyList()).described())
+        state.allGone()
+        assertEquals(emptyList<Line>(), state.lines(OTHER, emptyList()))
+    }
+
+    @Test
+    fun aReactionStaysOnceRepliedToAndIsntRepeated() {
+        state.reacted(THREAD, reaction("❤️", at = 1_000))
+        state.replied(THREAD, state.lines(THREAD, emptyList()), "Glad you liked it", at = 1_500)
+        assertEquals(listOf("❤️ on gmine", "You: Glad you liked it"), state.lines(THREAD, emptyList()).described())
+        assertFalse(state.goesOnReadElsewhere(THREAD, emptyList()))
+    }
+
+    @Test
+    fun readingElsewhereClearsAReaction() {
+        state.reacted(THREAD, reaction("❤️", at = 1_000))
+        state.posted(NotificationState.Shown(THREAD, "Ana", "❤️", 1_000), state.lines(THREAD, emptyList()))
+        assertTrue(state.goesOnReadElsewhere(THREAD, emptyList()))
     }
 
     private companion object {

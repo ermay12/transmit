@@ -81,6 +81,10 @@ class AppContainer(val context: Context) {
             notifier.showThread(threadId, alert = true)
             keys.forEach { IncomingWorker.enqueue(context, threadId, it) }
         },
+        onReacted = { threadId, reactions ->
+            notifier.reacted(threadId, reactions)
+            reactions.map { it.target }.distinct().forEach { IncomingWorker.enqueueReactedTo(context, threadId, it) }
+        },
         onReadElsewhere = { threadId -> notifier.readElsewhere(threadId) },
         isOnScreen = { threadId -> notifier.activeThreadId == threadId },
         onLoggedOut = { reason -> notifier.notifyLoggedOut(reason) },

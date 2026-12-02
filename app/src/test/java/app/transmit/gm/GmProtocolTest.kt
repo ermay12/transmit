@@ -27,6 +27,7 @@ import app.transmit.gm.proto.Ukey2HandshakeCipher
 import app.transmit.gm.proto.Ukey2Message
 import app.transmit.gm.proto.Ukey2ServerInit
 import app.transmit.messaging.DeliveryStatus
+import app.transmit.messaging.NewReaction
 import app.transmit.messaging.Photomoji
 import com.google.protobuf.ByteString
 import org.junit.Assert.assertArrayEquals
@@ -264,6 +265,36 @@ class GmProtocolTest {
         assertEquals(listOf("+15551110000"), gone.others)
         // No one: no reaction.
         assertNull(GmMapping.reaction(entry(ReactionData.newBuilder().setUnicode("👍")), group))
+    }
+
+    private fun message(vararg reactions: ReactionEntry) =
+        GmMessage.newBuilder().setMessageID("m1").addAllReactions(reactions.toList()).build()
+
+    /** Someone reacting to the user's message: the phone sends the message again, and what's new on it is told. */
+    @Test
+    fun theReactionsAddedAreWhatsNewFromOthers() {
+        val heart = ReactionData.newBuilder().setUnicode("❤️")
+        val laugh = ReactionData.newBuilder().setUnicode("😂")
+        val before = message(entry(heart, "7"))
+        // 9 joins the heart and the user laughs: only 9 is news.
+        val now = message(entry(heart, "7", "9"), entry(laugh, "1"))
+        assertEquals(listOf(NewReaction("gm1", "❤️", "+15552220000", photomoji = false)), GmMapping.reactionsAdded(before, now, group))
+        // 7 switching from the heart to a laugh is news too.
+        assertEquals(
+            listOf(NewReaction("gm1", "😂", "+15551110000", photomoji = false)),
+            GmMapping.reactionsAdded(before, message(entry(laugh, "7")), group),
+        )
+        // The same again, a removal, or someone the chat doesn't list: nothing.
+        assertEquals(emptyList<NewReaction>(), GmMapping.reactionsAdded(now, now, group))
+        assertEquals(emptyList<NewReaction>(), GmMapping.reactionsAdded(now, before, group))
+        assertEquals(emptyList<NewReaction>(), GmMapping.reactionsAdded(before, message(entry(heart, "7", "42")), group))
+    }
+
+    @Test
+    fun aPhotomojiAddedIsTold() {
+        val id = "f65f3565-fbf4-45f3-a072-7860f23eccdc"
+        val added = GmMapping.reactionsAdded(message(), message(entry(ReactionData.newBuilder().setUnicode(id), "7")), group)
+        assertEquals(listOf(NewReaction("gm1", id, "+15551110000", photomoji = true)), added)
     }
 
     /**

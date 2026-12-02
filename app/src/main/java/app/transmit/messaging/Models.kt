@@ -43,6 +43,12 @@ data class Reaction(
 /** A photomoji's picture: [image] is its web address, or null when the phone sent none that Transmit can fetch. */
 data class Photomoji(val image: String?)
 
+/**
+ * A reaction someone just put on one of the user's messages, [target] (its [Message.key]): [emoji] (a photomoji's id
+ * when [photomoji]), from the person at address [from].
+ */
+data class NewReaction(val target: String, val emoji: String, val from: String, val photomoji: Boolean)
+
 /** A message in a Google Messages conversation. [key] is stable: "g" + the phone's message id. */
 data class Message(
     val key: String,

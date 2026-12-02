@@ -22,6 +22,10 @@ From 1.0.8 (added 2026-12-02): the free week starts on its own once the user pai
 translates the newest message of its first ten chats without opening them (TranslationManager.translatePreview, called
 from HomeViewModel). Sections 3, 4, 5 and 7 changed. Set the effective date to the day this version goes live, before
 1.0.8 reaches Play.
+From 1.0.9 (added 2026-12-02): a reaction's notification quotes the message it's on in the practice language, so that
+message is translated when someone reacts to it, a sent one too (TranslationManager.translateReactedTo, from
+IncomingWorker; translateIncoming for a reaction sent as text). Section 3 changed. It went live the same day as 1.0.8's
+version, so the effective date stays December 2, 2026.
 -->
 
 # Transmit privacy policy
@@ -86,7 +90,7 @@ Transmit doesn't send the AI service contact names, phone numbers, photos, video
 
 ### When it is sent
 
-- **Automatically,** if auto-translation is on: as messages arrive, for the newest message in each of the first ten chats in your inbox (so their previews show translated), and for the newest few messages when you open a chat. It's on by default for chats with your contacts, chats with numbers that aren't in your contacts, and your own sent messages. You can turn each one off in **Settings → Translation**, or for one chat in its settings.
+- **Automatically,** if auto-translation is on: as messages arrive, for the newest message in each of the first ten chats in your inbox (so their previews show translated), for a message someone reacts to (so the reaction's notification quotes it translated), and for the newest few messages when you open a chat. It's on by default for chats with your contacts, chats with numbers that aren't in your contacts, and your own sent messages. You can turn each one off in **Settings → Translation**, or for one chat in its settings.
 - **When you ask:** when you tap to translate, explain, check or listen to a message.
 - **Never** for messages that contain a verification code. Those are never translated automatically.
 - **Never** without AI. In the Google Play version, the free week starts on its own once you pair with Google Messages. If it can't start, and you don't subscribe or add your own key, translation stays off.

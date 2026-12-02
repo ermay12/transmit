@@ -74,10 +74,11 @@ class TranslationManager(
 
     /**
      * Whether a translation of [m] is still on its way, so a notification may wait for it. False once it failed or
-     * when no AI is set up: a message is never hidden for a translation that won't come.
+     * when no AI is set up, and for a sent message without [AppSettings.translateOutgoing]: a message is never hidden
+     * for a translation that won't come.
      */
-    fun expectsAutoTranslation(m: Message): Boolean =
-        isAutoTranslatable(m) && m.key !in _failed.value && access.access.value?.canUseAi == true
+    fun expectsAutoTranslation(m: Message, s: AppSettings): Boolean =
+        isAutoTranslatable(m) && (!m.outgoing || s.translateOutgoing) && m.key !in _failed.value && access.access.value?.canUseAi == true
 
     /** The messages automatic translation covers: the newest few translatable ones. */
     fun autoCandidates(messages: List<Message>, s: AppSettings): List<Message> = newestForAuto(messages, s)
@@ -96,8 +97,16 @@ class TranslationManager(
         if (s.romanizesAutomatically(eff.target)) romanize(threadId, candidates.map { it.key }, eff.target, auto = true)
     }
 
+    /** A message that just came in, for its notification. A tapback's notification quotes the message it reacts to, so that's the one. */
     suspend fun translateIncoming(threadId: Long, key: String) {
-        translateOne(threadId, repo.message(key) ?: return, preview = false)
+        val m = repo.message(key) ?: return
+        val r = Reactions.parse(m.body) ?: return translateOne(threadId, m)
+        translateOne(threadId, r.quoted?.let { repo.reactionTarget(threadId, m.date, r) } ?: return)
+    }
+
+    /** The message [key], which someone just reacted to: its notification quotes it. */
+    suspend fun translateReactedTo(threadId: Long, key: String) {
+        translateOne(threadId, repo.message(key) ?: return)
     }
 
     /**
@@ -108,14 +117,15 @@ class TranslationManager(
      */
     suspend fun translatePreview(threadId: Long, key: String): Boolean {
         if (!aiAvailable()) return true
-        translateOne(threadId, repo.message(key) ?: return false, preview = true)
+        translateOne(threadId, repo.message(key) ?: return false)
         return true
     }
 
-    private suspend fun translateOne(threadId: Long, message: Message, preview: Boolean) {
+    /** [message] translated as opening its chat would translate it: sent ones only with [AppSettings.translateOutgoing]. */
+    private suspend fun translateOne(threadId: Long, message: Message) {
         val key = message.key
         val s = aiSettings()
-        if (preview && message.outgoing && !s.translateOutgoing) return
+        if (message.outgoing && !s.translateOutgoing) return
         val eff = policy.effective(threadId, s)
         if (!eff.autoTranslate || !isAutoTranslatable(message)) return
         val recent = repo.messages(threadId, s.contextMessages + 2)

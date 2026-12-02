@@ -4,12 +4,15 @@ import android.content.ContextWrapper
 import app.transmit.data.ContactsRepository
 import app.transmit.data.KeyVault
 import app.transmit.data.db.TransmitDao
+import app.transmit.messaging.NewReaction
 import app.transmit.gm.proto.Conversation
 import app.transmit.gm.proto.MessageContent
 import app.transmit.gm.proto.MessageInfo
 import app.transmit.gm.proto.MessageStatus
 import app.transmit.gm.proto.MessageStatusType
 import app.transmit.gm.proto.Participant
+import app.transmit.gm.proto.ReactionData
+import app.transmit.gm.proto.ReactionEntry
 import app.transmit.gm.proto.SmallInfo
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -32,6 +35,8 @@ class GmBridgeReadSyncTest {
     /** Each call to onIncoming: one alert, for a conversation's new messages. */
     private val alerts = mutableListOf<List<String>>()
     private val thread = GmMapping.threadId(CONV)
+    /** Each call to onReacted: one alert, for the reactions that just came. */
+    private val reacted = mutableListOf<List<NewReaction>>()
 
     private fun TestScope.bridge() = GmBridge(
         secrets = object : KeyVault {
@@ -44,6 +49,7 @@ class GmBridgeReadSyncTest {
         mediaDir = File(System.getProperty("java.io.tmpdir"), "gm-bridge-test"),
         scope = backgroundScope,
         onIncoming = { _, keys -> incoming += keys; alerts += keys },
+        onReacted = { _, reactions -> reacted += reactions },
         onReadElsewhere = { readElsewhere += it },
         isOnScreen = { false },
         onLoggedOut = {},
@@ -70,6 +76,22 @@ class GmBridgeReadSyncTest {
             .setTimestamp(ms * 1000)
             .setMessageStatus(MessageStatus.newBuilder().setStatus(MessageStatusType.INCOMING_COMPLETE))
             .addMessageInfo(MessageInfo.newBuilder().setMessageContent(MessageContent.newBuilder().setContent(text)))
+            .build(),
+        isOld = isOld,
+    )
+
+    /** The user's message [id], with [reactions] as emoji to the participants who reacted with it. */
+    private fun sent(id: String, ms: Long, vararg reactions: Pair<String, List<String>>, isOld: Boolean = false) = GmEvent.MessageUpdate(
+        GmMessage.newBuilder()
+            .setMessageID(id)
+            .setConversationID(CONV)
+            .setParticipantID("1")
+            .setTimestamp(ms * 1000)
+            .setMessageStatus(MessageStatus.newBuilder().setStatus(MessageStatusType.OUTGOING_DELIVERED))
+            .addMessageInfo(MessageInfo.newBuilder().setMessageContent(MessageContent.newBuilder().setContent("Sent $id")))
+            .addAllReactions(
+                reactions.map { (emoji, ids) -> ReactionEntry.newBuilder().setData(ReactionData.newBuilder().setUnicode(emoji)).addAllParticipantIDs(ids).build() },
+            )
             .build(),
         isOld = isOld,
     )
@@ -292,6 +314,53 @@ class GmBridgeReadSyncTest {
         val bridge = bridge()
         bridge.handle(received("m1", 2_000, isOld = true))
         assertEquals(emptyList<String>(), stacked())
+    }
+
+    @Test
+    fun aReactionToTheUsersMessageAlertsOnce() = runTest {
+        val bridge = bridge()
+        bridge.handle(conversation(unread = false, lastMs = 1_000, latestId = "s1"))
+        bridge.handle(sent("s1", 1_000))
+        bridge.handle(sent("s1", 1_000, "❤️" to listOf("2")))
+        // The phone sends the message again with nothing new on it (a status change, a repeat).
+        bridge.handle(sent("s1", 1_000, "❤️" to listOf("2")))
+        assertEquals(listOf(listOf(NewReaction("gs1", "❤️", ANA, photomoji = false))), reacted)
+        // A reaction isn't a message: nothing unread, nothing incoming.
+        assertEquals(emptyList<String>(), stacked())
+        assertEquals(emptyList<String>(), incoming)
+    }
+
+    @Test
+    fun theUsersOwnReactionDoesntAlert() = runTest {
+        val bridge = bridge()
+        bridge.handle(conversation(unread = false, lastMs = 1_000, latestId = "s1"))
+        bridge.handle(sent("s1", 1_000))
+        bridge.handle(sent("s1", 1_000, "😂" to listOf("1")))
+        assertEquals(emptyList<List<NewReaction>>(), reacted)
+    }
+
+    @Test
+    fun reactionsReplayedOrFirstSeenDontAlert() = runTest {
+        val bridge = bridge()
+        bridge.handle(conversation(unread = false, lastMs = 2_000, latestId = "s2"))
+        // First seen with the reaction already on it: from before, as after pairing.
+        bridge.handle(sent("s1", 1_000, "❤️" to listOf("2")))
+        // Replayed when connecting: there's no telling when the reaction came.
+        bridge.handle(sent("s2", 2_000))
+        bridge.handle(sent("s2", 2_000, "👍" to listOf("2"), isOld = true))
+        assertEquals(emptyList<List<NewReaction>>(), reacted)
+    }
+
+    @Test
+    fun aReactionToSomeoneElsesMessageDoesntAlert() = runTest {
+        val bridge = bridge()
+        bridge.handle(conversation(unread = false, lastMs = 1_000, latestId = "m1"))
+        bridge.handle(received("m1", 1_000))
+        val withReaction = received("m1", 1_000).message.toBuilder()
+            .addReactions(ReactionEntry.newBuilder().setData(ReactionData.newBuilder().setUnicode("👍")).addParticipantIDs("2"))
+            .build()
+        bridge.handle(GmEvent.MessageUpdate(withReaction, isOld = false))
+        assertEquals(emptyList<List<NewReaction>>(), reacted)
     }
 
     private companion object {

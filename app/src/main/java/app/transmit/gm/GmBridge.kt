@@ -19,6 +19,7 @@ import app.transmit.gm.proto.MediaContent
 import app.transmit.gm.proto.SIMPayload
 import app.transmit.gm.proto.Settings
 import app.transmit.messaging.Message
+import app.transmit.messaging.NewReaction
 import app.transmit.messaging.PhoneNumbers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -93,6 +94,8 @@ class GmBridge(
      * hear (oldest first). Alert once for the call, and translate each.
      */
     private val onIncoming: suspend (threadId: Long, keys: List<String>) -> Unit,
+    /** Other people just reacted to the user's messages in a conversation: alert once for the call. */
+    private val onReacted: suspend (threadId: Long, reactions: List<NewReaction>) -> Unit,
     /**
      * A conversation was read elsewhere (on the phone, or another Messages for Web), maybe only up to a message:
      * newer ones can still be unread.
@@ -444,6 +447,8 @@ class GmBridge(
         if (gmDao.conversation(threadId) == null) {
             client?.let { c -> runCatching { c.getConversation(msg.conversationID) }.getOrNull()?.let { saveConversations(listOf(it)) } }
         }
+        // A reaction to the user's message comes as the message again, with the reaction on it.
+        if (existing != null && outgoing && !isOld) noticeReactions(threadId, existing, msg)
         if (existing == null && !outgoing) {
             if (!isOld) {
                 onIncoming(threadId, listOf(Message.key(msg.messageID)))
@@ -454,6 +459,19 @@ class GmBridge(
                 catchUp()
             }
         }
+    }
+
+    /**
+     * Tells of the reactions others just put on the user's [msg], found by comparing it with the copy already cached,
+     * [existing]. Only as they happen: a replay doesn't say when its reactions came, so they could be days old.
+     */
+    private suspend fun noticeReactions(threadId: Long, existing: GmMessageEntity, msg: GmMessage) {
+        if (msg.reactionsCount == 0) return
+        val before = runCatching { GmMessage.parseFrom(existing.proto) }.getOrNull() ?: return
+        // Without the conversation, the user's own reaction can't be told from someone else's.
+        val conv = conversation(threadId) ?: return
+        val added = GmMapping.reactionsAdded(before, msg, conv)
+        if (added.isNotEmpty()) onReacted(threadId, added)
     }
 
     /** Syncs conversations soon, then notifies what was [missed]. One at a time; the replays come in a burst. */

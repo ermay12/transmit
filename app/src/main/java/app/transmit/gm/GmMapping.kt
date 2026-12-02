@@ -11,6 +11,8 @@ import app.transmit.gm.proto.Participant
 import app.transmit.gm.proto.ReactionData
 import app.transmit.gm.proto.ReactionEntry
 import app.transmit.messaging.DeliveryStatus
+import app.transmit.messaging.Message
+import app.transmit.messaging.NewReaction
 import app.transmit.messaging.PhoneNumbers
 import app.transmit.messaging.Photomoji
 import app.transmit.messaging.Reaction
@@ -155,9 +157,8 @@ object GmMapping {
     fun reaction(entry: ReactionEntry, conv: Conversation?): Reaction? {
         val ids = entry.participantIDsList.distinct()
         if (ids.isEmpty()) return null
-        val data = entry.data
-        val photomoji = photomoji(data)
-        val emoji = data.unicode.ifEmpty { if (photomoji != null) data.customEmoji.uuid.ifEmpty { PHOTOMOJI } else emoji(data.type) }
+        val photomoji = photomoji(entry.data)
+        val emoji = reactionKey(entry.data, photomoji)
         if (emoji.isEmpty()) return null
         val self = selfIds(conv)
         return Reaction(
@@ -167,6 +168,31 @@ object GmMapping {
             others = ids.filter { it !in self }.mapNotNull { id -> participant(conv, id)?.let(::address)?.takeIf { it.isNotEmpty() } },
             photomoji = photomoji,
         )
+    }
+
+    /** What a reaction goes by: its emoji, or a photomoji's id ([photomoji] is [data]'s). Empty when it names none. */
+    private fun reactionKey(data: ReactionData, photomoji: Photomoji?): String =
+        data.unicode.ifEmpty { if (photomoji != null) data.customEmoji.uuid.ifEmpty { PHOTOMOJI } else emoji(data.type) }
+
+    /**
+     * The reactions other people put on [now], the user's message, that [before] (its copy already cached) didn't
+     * have: someone with an emoji they hadn't used on it, which includes switching. Someone [conv] doesn't list (they
+     * left the group) is left out, with no one to name.
+     */
+    fun reactionsAdded(before: GmMessage, now: GmMessage, conv: Conversation): List<NewReaction> {
+        val self = selfIds(conv)
+        val had = before.reactionsList.flatMapTo(HashSet()) { e ->
+            val key = reactionKey(e.data, photomoji(e.data))
+            e.participantIDsList.map { key to it }
+        }
+        return now.reactionsList.flatMap { e ->
+            val photomoji = photomoji(e.data)
+            val key = reactionKey(e.data, photomoji).ifEmpty { return@flatMap emptyList() }
+            e.participantIDsList.distinct()
+                .filter { it !in self && (key to it) !in had }
+                .mapNotNull { id -> participant(conv, id)?.let(::address)?.takeIf { it.isNotEmpty() } }
+                .map { NewReaction(Message.key(now.messageID), key, it, photomoji != null) }
+        }
     }
 
     /** The key of a photomoji the phone sent without an id. */

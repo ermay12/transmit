@@ -11,13 +11,19 @@ import androidx.work.workDataOf
 import app.transmit.app
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Translates a newly received message, then refreshes its notification without re-alerting. */
+/**
+ * Translates a newly received message, or the user's message someone just reacted to, then refreshes the
+ * conversation's notification without re-alerting.
+ */
 class IncomingWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val threadId = inputData.getLong(KEY_THREAD, -1)
         val key = inputData.getString(KEY_MESSAGE) ?: return Result.success()
         val container = applicationContext.app.container
-        withTimeoutOrNull(60_000) { container.translations.translateIncoming(threadId, key) }
+        withTimeoutOrNull(60_000) {
+            if (inputData.getBoolean(KEY_REACTED_TO, false)) container.translations.translateReactedTo(threadId, key)
+            else container.translations.translateIncoming(threadId, key)
+        }
         container.notifier.showThread(threadId, alert = false)
         return Result.success()
     }
@@ -25,13 +31,21 @@ class IncomingWorker(context: Context, params: WorkerParameters) : CoroutineWork
     companion object {
         private const val KEY_THREAD = "thread"
         private const val KEY_MESSAGE = "key"
+        private const val KEY_REACTED_TO = "reactedTo"
 
-        fun enqueue(context: Context, threadId: Long, key: String) {
+        /** [key] just came in. */
+        fun enqueue(context: Context, threadId: Long, key: String) = enqueue(context, threadId, key, reactedTo = false)
+
+        /** Someone just reacted to the user's message [key]. */
+        fun enqueueReactedTo(context: Context, threadId: Long, key: String) = enqueue(context, threadId, key, reactedTo = true)
+
+        private fun enqueue(context: Context, threadId: Long, key: String, reactedTo: Boolean) {
             val request = OneTimeWorkRequestBuilder<IncomingWorker>()
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-                .setInputData(workDataOf(KEY_THREAD to threadId, KEY_MESSAGE to key))
+                .setInputData(workDataOf(KEY_THREAD to threadId, KEY_MESSAGE to key, KEY_REACTED_TO to reactedTo))
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork("incoming-$key", ExistingWorkPolicy.KEEP, request)
+            val name = if (reactedTo) "reacted-$key" else "incoming-$key"
+            WorkManager.getInstance(context).enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, request)
         }
     }
 }

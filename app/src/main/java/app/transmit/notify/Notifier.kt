@@ -25,17 +25,22 @@ import app.transmit.R
 import app.transmit.access.EndReason
 import app.transmit.ui.access.AccessText
 import app.transmit.ai.ChatPolicy
+import app.transmit.ai.EffectiveChat
 import app.transmit.ai.TranslationManager
+import app.transmit.data.AppSettings
 import app.transmit.data.ContactsRepository
 import app.transmit.data.NotificationContent
 import app.transmit.data.SettingsRepository
 import app.transmit.data.chatTitle
+import app.transmit.data.db.TranslationEntity
 import app.transmit.data.db.TransmitDao
 import app.transmit.data.db.shown
 import app.transmit.data.db.shownWithReading
 import app.transmit.smart.Otp
 import app.transmit.messaging.Message
 import app.transmit.messaging.MessagingRepository
+import app.transmit.messaging.NewReaction
+import app.transmit.messaging.PhoneNumbers
 import app.transmit.messaging.Reactions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -97,6 +102,8 @@ class Notifier(
     private enum class Update {
         /** A message arrived: it alerts, and starts afresh if the notification had gone. */
         NEW_MESSAGE,
+        /** Someone reacted to the user's message: it alerts. The reaction was added after starting afresh (see [reacted]). */
+        NEW_REACTION,
         /** Something in it changed (a translation): updated silently, and only if it's still up. */
         REFRESH,
         /** Read elsewhere, maybe only up to a message: a silent refresh, and it goes once nothing is unread. */
@@ -129,6 +136,39 @@ class Notifier(
         }
     }
 
+    /**
+     * Others just reacted to the user's messages in [threadId]: the conversation's notification alerts, with a line for
+     * each reaction that quotes the message it's on, like a reaction sent as text.
+     */
+    suspend fun reacted(threadId: Long, reactions: List<NewReaction>) = withContext(Dispatchers.IO) {
+        posting.withLock {
+            if (threadId == activeThreadId) return@withLock
+            seed()
+            // An iPhone's tapback that Google Messages recognized can come as text too, whose line already says it.
+            val tapbacks = tapbacksTo(threadId, repo.unreadIncoming(threadId, NotificationState.MAX_LINES))
+            val fresh = reactions.filter { r -> tapbacks.none { it.sameAs(r.from, r.target) } }
+            if (fresh.isEmpty()) return@withLock
+            // Dismissed, opened or read since: as for a new message, the notification starts afresh.
+            if (!state.isShowing(threadId)) state.gone(threadId)
+            val at = System.currentTimeMillis()
+            fresh.forEach { state.reacted(threadId, NotificationState.Line.Reacted(it.target, it.from, it.emoji, it.photomoji, at)) }
+            post(threadId, Update.NEW_REACTION)
+        }
+    }
+
+    /** A reaction sent as text, [message], to [target]. */
+    private class Tapback(val message: Message, val target: Message) {
+        /** Whether it's the reaction of the person at [address] to [targetKey]: a person has one per message. */
+        fun sameAs(address: String, targetKey: String) =
+            target.key == targetKey && message.sender?.let { PhoneNumbers.same(it, address) } == true
+    }
+
+    /** The tapback texts among [messages] whose target is found. */
+    private suspend fun tapbacksTo(threadId: Long, messages: List<Message>): List<Tapback> = messages.mapNotNull { m ->
+        val r = Reactions.parse(m.body)?.takeIf { it.quoted != null } ?: return@mapNotNull null
+        repo.reactionTarget(threadId, m.date, r)?.let { Tapback(m, it) }
+    }
+
     /** A reply from [threadId]'s notification didn't go (or was empty): the notification shows as it was, without the spinner. */
     suspend fun replyNotSent(threadId: Long) = update(threadId, Update.REPLY)
 
@@ -159,13 +199,16 @@ class Notifier(
         val eff = policy.effective(threadId, s)
         if (eff.muted) return
         val received = lines.mapNotNull { (it as? NotificationState.Line.Received)?.message }
-        // A reaction quotes its target in the original language, so it shows the target's translation.
-        val reactionTargets = received.mapNotNull { m ->
-            val r = Reactions.parse(m.body)?.takeIf { it.quoted != null } ?: return@mapNotNull null
-            repo.reactionTarget(threadId, m.date, r)?.let { m.key to it.key }
-        }.toMap()
-        val translated = dao.translations((received.map { it.key } + reactionTargets.values).distinct(), eff.target.code)
-            .associateBy { it.msgKey }
+        // A reaction sent as text quotes its target in the original language, so it shows the target's translation.
+        val tapbacks = tapbacksTo(threadId, received)
+        val tapbackTargets = tapbacks.associate { it.message.key to it.target }
+        // One that came as text and as a reaction Google Messages tracks shows once, as the text.
+        fun shownAsText(l: NotificationState.Line.Reacted) = tapbacks.any { it.sameAs(l.from, l.target) }
+        // A reaction Google Messages tracks, on the user's own message, quotes it in translation too.
+        val reactedTo = lines.mapNotNull { (it as? NotificationState.Line.Reacted)?.target }.distinct()
+            .mapNotNull { repo.message(it) }.associateBy { it.key }
+        val quoted = tapbackTargets.values.map { it.key } + reactedTo.keys
+        val translated = dao.translations((received.map { it.key } + quoted).distinct(), eff.target.code).associateBy { it.msgKey }
         val recipients = repo.recipientsForThread(threadId)
         val isGroup = recipients.size > 1
 
@@ -186,12 +229,23 @@ class Notifier(
                     val m = line.message
                     val address = m.sender ?: recipients.firstOrNull().orEmpty()
                     val person = people.getOrPut(address) { shortcuts.person(address) }
-                    // A reaction quotes in one line; a message gets its pinyin or romaji under it.
-                    val translation = reactionTargets[m.key]?.let { translated[it]?.shown(display) } ?: translated[m.key]?.shownWithReading(display)
-                    val text = notificationText(m, translation, s.notificationContent, eff.autoTranslate)
+                    val text = Reactions.parse(m.body)?.let { r ->
+                        val target = tapbackTargets[m.key]
+                        reactionText(r.emoji, r.quoted, target?.let { translated[it.key] }, target, s, eff, media = "your photo")
+                    } ?: notificationText(m, translated[m.key]?.shownWithReading(display), s, eff.autoTranslate)
                     summaryText = text
                     newestAt = m.date
                     style.addMessage(text, m.date, person)
+                }
+                is NotificationState.Line.Reacted -> {
+                    if (shownAsText(line)) continue
+                    val person = people.getOrPut(line.from) { shortcuts.person(line.from) }
+                    val target = reactedTo[line.target]
+                    val emoji = if (line.photomoji) context.getString(R.string.reactions_photomoji) else line.emoji
+                    val text = reactionText(emoji, target?.body?.takeIf { it.isNotBlank() }, target?.let { translated[it.key] }, target, s, eff, mediaName(target))
+                    summaryText = text
+                    newestAt = line.at
+                    style.addMessage(text, line.at, person)
                 }
                 is NotificationState.Line.Replied -> {
                     // From the user: the style's own person, "You".
@@ -205,7 +259,7 @@ class Notifier(
         // Labelled like the conversation list, so the share sheet and launcher show the same name.
         val label = chatTitle(recipients.map(contacts::lookup), customName)
         val shortcutId = shortcuts.push(threadId, label, if (isGroup) null else people.values.firstOrNull(), recipients.firstOrNull() ?: title)
-        val alert = how == Update.NEW_MESSAGE
+        val alert = how == Update.NEW_MESSAGE || how == Update.NEW_REACTION
         val builder = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_stat_message)
             .setStyle(style)
@@ -247,16 +301,39 @@ class Notifier(
     private fun alertsVisible() =
         nm.areNotificationsEnabled() && nm.getNotificationChannelCompat(CHANNEL_MESSAGES)?.importance != NotificationManagerCompat.IMPORTANCE_NONE
 
-    /** For a reaction, [translation] is that of the message it reacts to. */
-    private fun notificationText(m: Message, translation: String?, mode: NotificationContent, auto: Boolean): String {
-        Reactions.parse(m.body)?.let { r ->
-            val quote = when (mode) {
-                NotificationContent.HIDDEN -> return "New message"
-                NotificationContent.ORIGINAL -> r.quoted
-                NotificationContent.TRANSLATED -> r.quoted?.let { translation ?: it }
+    /**
+     * A reaction's line: [emoji], then the message it's on, [target], quoted as [quoted] or, where the notification
+     * shows translations, in its [translation] (in one line), once that's here. [media] names a message without text.
+     */
+    private fun reactionText(
+        emoji: String, quoted: String?, translation: TranslationEntity?, target: Message?, s: AppSettings, eff: EffectiveChat, media: String,
+    ): String {
+        val quote = when (s.notificationContent) {
+            NotificationContent.HIDDEN -> return "New reaction"
+            NotificationContent.ORIGINAL -> quoted
+            NotificationContent.TRANSLATED -> when {
+                quoted == null -> null
+                translation != null -> translation.shown(s.scriptDisplay(eff.target))
+                // Only while a translation is on its way, as for a message.
+                eff.autoTranslate && target != null && translations.expectsAutoTranslation(target, s) -> return "$emoji 🌐 …"
+                else -> quoted
             }
-            return "${r.emoji} ${quote?.let { "“${it.take(60)}”" } ?: "your photo"}"
         }
+        return "$emoji ${quote?.let { "“${it.take(60)}”" } ?: media}"
+    }
+
+    /** The user's message [m] when it has no text to quote. */
+    private fun mediaName(m: Message?) = when {
+        m == null -> "your message"
+        m.attachments.any { it.isImage } -> "your photo"
+        m.attachments.any { it.isVideo } -> "your video"
+        m.attachments.any { it.isAudio } -> "your audio message"
+        m.attachments.isNotEmpty() -> "your attachment"
+        else -> "your message"
+    }
+
+    private fun notificationText(m: Message, translation: String?, s: AppSettings, auto: Boolean): String {
+        val mode = s.notificationContent
         val attachment = when {
             m.mmsPending -> "⬇ Multimedia message"
             m.attachments.any { it.isImage } -> "📷 Photo"
@@ -271,7 +348,7 @@ class Notifier(
             NotificationContent.TRANSLATED -> when {
                 translation != null -> translation
                 // Only while a translation is on its way: a failed one, or none coming, shows the original.
-                auto && translations.expectsAutoTranslation(m) -> "🌐 …"
+                auto && translations.expectsAutoTranslation(m, s) -> "🌐 …"
                 else -> m.body
             }
         }
