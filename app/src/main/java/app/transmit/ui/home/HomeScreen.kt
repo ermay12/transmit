@@ -77,6 +77,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -110,6 +111,7 @@ import app.transmit.ui.access.BannerAction
 import app.transmit.ui.access.BannerDismiss
 import app.transmit.ui.access.TrialUi
 import app.transmit.ui.access.allowanceBanner
+import app.transmit.ui.access.freeWeekBanner
 import app.transmit.ui.access.openPlayListing
 import app.transmit.ui.components.Avatar
 import app.transmit.ui.components.DemoTag
@@ -154,6 +156,9 @@ fun HomeScreen(
     val allowance by vm.allowance.collectAsStateWithLifecycle()
     val warningDismissed by vm.warningDismissed.collectAsStateWithLifecycle()
     val offBannerDismissed by vm.offBannerDismissed.collectAsStateWithLifecycle()
+    val freeWeekNoticeDismissed by vm.freeWeekNoticeDismissed.collectAsStateWithLifecycle()
+    // For the free-week notice, which depends on the day: read again each time Home comes back.
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val query by vm.query.collectAsStateWithLifecycle()
     val bridge by vm.bridge.collectAsStateWithLifecycle()
     val paired = bridge !is BridgeState.Unpaired && bridge !is BridgeState.LoggedOut
@@ -206,6 +211,7 @@ fun HomeScreen(
         vm.refresh()
         vm.reconcileAllowance()
         alertsOn = Permissions.messageAlertsOn(context)
+        now = System.currentTimeMillis()
         onPauseOrDispose { }
     }
     BackHandler(enabled = selection.isNotEmpty()) { vm.clearSelection() }
@@ -271,10 +277,14 @@ fun HomeScreen(
                     when (b.dismiss) {
                         BannerDismiss.TRANSLATION_OFF -> offBannerDismissed
                         BannerDismiss.NEARLY_USED_UP -> warningDismissed
+                        BannerDismiss.FREE_WEEK_DAYS -> freeWeekNoticeDismissed != null
+                        BannerDismiss.FREE_WEEK_LAST_DAY -> freeWeekNoticeDismissed == "last"
                         null -> false
                     }
                 }
-                allowanceBanner(access, allowance, vm.canBuy)?.takeUnless(dismissed)?.let { b ->
+                val banner = allowanceBanner(access, allowance, vm.canBuy)?.takeUnless(dismissed)
+                    ?: freeWeekBanner(access, now, vm.canBuy)?.takeUnless(dismissed)
+                banner?.let { b ->
                     val starting = b.does == BannerAction.START_TRIAL && trial == TrialUi.Starting
                     StatusBanner(
                         if (access == AiAccess.None) Icons.Default.Translate else Icons.Default.AutoAwesome,
@@ -304,7 +314,11 @@ fun HomeScreen(
                     // Until paired there's nothing to be alerted to; pairing comes first.
                     if (paired && !alertsOn && !demo) {
                         item("alerts-banner") {
-                            StatusBanner(Icons.Default.NotificationsOff, "Notifications are off", "You won't be alerted to new messages", "Turn on", turnOnAlerts)
+                            // Not asked for during setup, so this is where notifications are first offered.
+                            StatusBanner(
+                                Icons.Default.NotificationsOff, stringResource(R.string.banner_alerts_off), stringResource(R.string.banner_alerts_off_body),
+                                stringResource(R.string.banner_alerts_turn_on), turnOnAlerts,
+                            )
                         }
                     }
                 }

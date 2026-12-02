@@ -38,7 +38,7 @@ These are the developer's standing rules. Don't relax them without asking.
 - **Secrets:** they live in `~/.config/transmit/`. Never print them. Type a key into the phone by sourcing the file inside a subshell.
 - **OpenRouter:** only touch keys named `transmit-*`.
 - **The repo is public:** never commit people's names, phone numbers, device serials, home-directory paths, message text, keys, or screenshots and recordings of real chats.
-- **Recordings:** screenshots and videos must not show real chats. Use the reviewer demo (long-press "Connect your messages" on onboarding step 2), or have the developer check them before they leave the machine.
+- **Recordings:** screenshots and videos must not show real chats. Use the reviewer demo (long-press "Pair with Google Messages" on onboarding step 2; "Connect your messages" in 1.0.7 and earlier), or have the developer check them before they leave the machine.
 
 ## Testing techniques that worked
 

@@ -63,6 +63,7 @@ import app.transmit.access.AiAccess
 import app.transmit.access.AllowanceView
 import app.transmit.access.EndReason
 import app.transmit.access.LaunchResult
+import app.transmit.access.ManagedAi
 import app.transmit.access.PurchaseUi
 import app.transmit.access.Tier
 import app.transmit.ai.AiBlock
@@ -501,6 +502,10 @@ enum class BannerDismiss {
     TRANSLATION_OFF,
     /** The allowance is nearly used: hidden until the period resets or the allowance runs out. */
     NEARLY_USED_UP,
+    /** "Free week: N days left": hidden until the free week's last day. */
+    FREE_WEEK_DAYS,
+    /** "Last day of your free week": hidden for this free week. */
+    FREE_WEEK_LAST_DAY,
 }
 
 /**
@@ -572,6 +577,32 @@ fun allowanceBanner(access: AiAccess?, allowance: AllowanceView?, canBuy: Boolea
     }
     else -> null
 }
+
+/**
+ * Home's notice that the free week is running, from its second day. The free week starts on its own when the user
+ * pairs, with nothing to agree to, so this is where they learn of it and of the plans before it ends; the first day
+ * stays quiet. The last day has a notice of its own, which shows even if the days-left one was dismissed. Null for
+ * anything but a free week, and where nothing can be bought. [allowanceBanner] comes first when it has something.
+ */
+fun freeWeekBanner(access: AiAccess?, now: Long, canBuy: Boolean = true): AllowanceBannerContent? {
+    val trial = access as? AiAccess.Trial ?: return null
+    if (!canBuy) return null
+    val left = trial.endsAt - now
+    val sinceStart = now - (trial.endsAt - ManagedAi.TRIAL_DAYS * DAY_MS)
+    return when {
+        left <= 0 || sinceStart < DAY_MS -> null
+        left <= DAY_MS -> AllowanceBannerContent(
+            UiText.res(R.string.banner_free_week_last), UiText.res(R.string.banner_subscribe_to_keep), R.string.banner_see_plans,
+            BannerDismiss.FREE_WEEK_LAST_DAY,
+        )
+        else -> AllowanceBannerContent(
+            UiText.res(R.string.banner_free_week_days, ((left + DAY_MS - 1) / DAY_MS).toInt()), null, R.string.banner_see_plans,
+            BannerDismiss.FREE_WEEK_DAYS,
+        )
+    }
+}
+
+private const val DAY_MS = 86_400_000L
 
 /**
  * The managed AI has stopped: only Subscribe. Where nothing can be bought, the Play version, then the user's own key,

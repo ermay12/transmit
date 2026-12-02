@@ -15,6 +15,8 @@ import app.transmit.ui.access.TrialStarter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -66,6 +68,7 @@ class HomeViewModel(private val c: Workspace) : ViewModel() {
     val allowance = c.access.allowance
     val warningDismissed = c.access.warningDismissed
     val offBannerDismissed = c.access.offBannerDismissed
+    val freeWeekNoticeDismissed = c.access.freeWeekNoticeDismissed
 
     /** The double-notifications tip was shown: Home doesn't offer it again (Settings still has it). */
     fun doubleAlertsTipSeen() {
@@ -77,6 +80,8 @@ class HomeViewModel(private val c: Workspace) : ViewModel() {
             when (kind) {
                 BannerDismiss.TRANSLATION_OFF -> c.access.dismissOffBanner()
                 BannerDismiss.NEARLY_USED_UP -> c.access.dismissWarning()
+                BannerDismiss.FREE_WEEK_DAYS -> c.access.dismissFreeWeekNotice("days")
+                BannerDismiss.FREE_WEEK_LAST_DAY -> c.access.dismissFreeWeekNotice("last")
             }
         }
     }
@@ -170,6 +175,40 @@ class HomeViewModel(private val c: Workspace) : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             conversations.filterNotNull().collect { list -> findReactionTargets(list) }
         }
+        // The first screenful's previews in the language being practiced, without opening a chat: right after
+        // pairing, this is the first translation the user sees. Once AI is available, and again as the list changes.
+        viewModelScope.launch(Dispatchers.IO) {
+            combine(items.filterNotNull(), c.access.access.filterNotNull()) { list, a -> list.takeIf { a.canUseAi } }
+                .filterNotNull()
+                .debounce(500)
+                .collect { list -> translatePreviews(list) }
+        }
+    }
+
+    /**
+     * Preview messages already sent for translation from here: each is asked for once, so one that fails isn't retried
+     * on every change, and one that lands (changing the list) doesn't restart the others.
+     */
+    private val previewsTried = ConcurrentHashMap.newKeySet<String>()
+
+    private fun translatePreviews(list: List<ConversationUi>) {
+        val targets = reactionTargets.value
+        for (item in list.asSequence().filter { !it.archived }.take(PREVIEWS).filter { !it.snippetTranslated }) {
+            val conv = item.conversation
+            // A reaction's preview quotes the message it reacts to, so that's the one to translate.
+            val key = (if (Reactions.parse(conv.snippet) != null) conv.snippetKey?.let(targets::get) else conv.snippetKey) ?: continue
+            if (!previewsTried.add(key)) continue
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    // Not downloaded yet: asked for again once it is, since that changes the list.
+                    if (!c.translations.translatePreview(conv.threadId, key)) previewsTried.remove(key)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("Home", "Translating a preview failed", e)
+                }
+            }
+        }
     }
 
     private suspend fun findReactionTargets(list: List<Conversation>) {
@@ -257,5 +296,7 @@ class HomeViewModel(private val c: Workspace) : ViewModel() {
 
     private companion object {
         const val FIRST_PAGE = 40
+        /** About a screenful of conversations. */
+        const val PREVIEWS = 10
     }
 }

@@ -28,9 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Translate
@@ -57,7 +55,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
@@ -69,31 +66,33 @@ import app.transmit.access.AiAccess
 import app.transmit.analytics.Analytics
 import app.transmit.data.AppSettings
 import app.transmit.gm.BridgeState
-import app.transmit.ui.Permissions
 import app.transmit.ui.access.GetOnPlay
 import app.transmit.ui.access.PrivacyNote
 import app.transmit.ui.access.managedAiDisclosure
 import app.transmit.ui.access.TrialFailure
 import app.transmit.ui.access.TrialUi
 import app.transmit.ui.components.LanguagePickerDialog
-import app.transmit.ui.rememberPermissionsRequest
 import app.transmit.ui.settings.LevelSelector
 import app.transmit.ui.settings.OwnKeyDialog
 import app.transmit.ui.settings.SettingsViewModel
 
-private const val STEPS = 3
-
 /**
- * Three steps: what you're practicing, connecting Google Messages, and turning on translation. The step is
- * saveable, so it survives the trip to the pairing screen, the demo and rotation. Long-pressing step 2's heading
- * opens the demo ([onDemo]), for Play reviewers, who can't pair.
+ * Two steps: what you're practicing, then pairing with Google Messages. Once paired, the free week starts on its own
+ * and Home opens. Only if no AI can start (the free week fails, or this copy isn't from Play) does a third step offer
+ * the other ways to turn translation on. Contacts and notifications are asked for later, where they're needed: New chat
+ * and Home's banner. The step is saveable, so it survives the trip to the pairing screen, the demo and rotation.
+ * Long-pressing step 2's heading opens the demo ([onDemo]), for Play reviewers, who can't pair.
  */
 @Composable
 fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> Unit, onDemo: () -> Unit, onDone: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val trial by vm.trial.state.collectAsStateWithLifecycle()
+    val access by vm.access.collectAsStateWithLifecycle()
     var step by rememberSaveable { mutableIntStateOf(0) }
     // Set when the user leaves for the pairing screen, so coming back paired moves on.
     var pairingStarted by rememberSaveable { mutableStateOf(false) }
+    // The free week is being started after pairing: its answer either finishes onboarding or opens step 3.
+    var settingUp by rememberSaveable { mutableStateOf(false) }
     val s = settings ?: return
     /** [ai]: how translation was set up, for [Analytics.onboardingFinished]. */
     fun finish(ai: String) {
@@ -101,16 +100,49 @@ fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> U
         vm.setOnboarded()
         onDone()
     }
-    BackHandler(enabled = step > 0) { step-- }
+    /** Paired: AI the app already has, or the free week, or step 3 when neither can be. */
+    fun setUp() {
+        val a = vm.access.value
+        when {
+            a?.isManaged == true -> finish(if (a is AiAccess.Trial) "trial" else "plan")
+            a == AiAccess.Byok -> finish("own_key")
+            !vm.canBuy -> step = 2
+            else -> {
+                settingUp = true
+                vm.trial.start()
+            }
+        }
+    }
+    // Restored after Android ended the process mid-request: nothing is starting the free week now, so Continue returns.
+    LaunchedEffect(Unit) {
+        if (settingUp && vm.trial.state.value == TrialUi.Idle && vm.access.value?.isManaged != true) settingUp = false
+    }
+    LaunchedEffect(settingUp, trial, access) {
+        if (!settingUp) return@LaunchedEffect
+        val a = access
+        when {
+            a?.isManaged == true -> {
+                settingUp = false
+                finish(if (a is AiAccess.Trial) "trial" else "plan")
+            }
+            trial is TrialUi.Failed -> {
+                settingUp = false
+                step = 2
+            }
+        }
+    }
+    BackHandler(enabled = step > 0 && !settingUp) { step-- }
+    // Step 3 only exists when the free week couldn't start, so the dots count it only then.
+    val steps = if (step == 2) 3 else 2
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
         Box(Modifier.fillMaxWidth().height(48.dp)) {
-            if (step > 0) {
+            if (step > 0 && !settingUp) {
                 IconButton(onClick = { step-- }, modifier = Modifier.align(Alignment.CenterStart)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                 }
             }
             Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.Center) {
-                repeat(STEPS) { i ->
+                repeat(steps) { i ->
                     Box(
                         Modifier.padding(4.dp).size(if (i == step) 24.dp else 8.dp, 8.dp).clip(CircleShape)
                             .background(if (i <= step) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
@@ -128,11 +160,10 @@ fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> U
                 ) {
                     when (st) {
                         0 -> PracticeStep(vm, s)
-                        1 -> MessagesStep(
-                            vm, pairingStarted,
+                        1 -> PairStep(
+                            vm, pairingStarted, busy = settingUp || trial == TrialUi.Starting,
                             onPair = { pairingStarted = true; onPair() },
-                            onNext = { pairingStarted = false; step = 2 },
-                            onLater = { Analytics.pairingSkipped(); pairingStarted = false; step = 2 },
+                            onSetUp = { pairingStarted = false; setUp() },
                             onDemo = onDemo,
                         )
                         else -> TranslationStep(vm, onPlans, onFinish = ::finish)
@@ -204,31 +235,31 @@ private fun LanguageCard(label: String, flag: String, name: String, prominent: B
     }
 }
 
+/**
+ * Pairing, which Transmit can't work without, so there's no skipping it. Connect goes straight to Google's sign-in.
+ * Back from pairing it moves on by itself ([onSetUp]); Continue is for coming back to a step that's already paired.
+ * [busy] while the free week starts.
+ */
 @Composable
-private fun ColumnScope.MessagesStep(
+private fun ColumnScope.PairStep(
     vm: SettingsViewModel,
     pairingStarted: Boolean,
+    busy: Boolean,
     onPair: () -> Unit,
-    onNext: () -> Unit,
-    onLater: () -> Unit,
+    onSetUp: () -> Unit,
     onDemo: () -> Unit,
 ) {
-    val context = LocalContext.current
     val bridge by vm.bridge.collectAsStateWithLifecycle()
     val paired = bridge is BridgeState.Connecting || bridge is BridgeState.Connected
-    // Whatever the answer, the next step comes once Android's prompt is closed.
-    val requestPerms = rememberPermissionsRequest { onNext() }
-    fun askThenNext() {
-        if (Permissions.missing(context).isEmpty()) onNext() else requestPerms(Permissions.runtime)
-    }
-    // Back from pairing: ask for contacts and notifications, then move on.
+    // Play Integrity takes a moment to get ready; start now so the free week starts quickly once paired.
+    LaunchedEffect(Unit) { if (vm.canBuy) vm.warmTrial() }
     LaunchedEffect(paired, pairingStarted) {
-        if (paired && pairingStarted) askThenNext()
+        if (paired && pairingStarted) onSetUp()
     }
-    Title(stringResource(R.string.onboarding_connect_title), stringResource(R.string.onboarding_connect_body), onLongPress = onDemo)
-    // What connecting doesn't change, in words the store listing and privacy policy already use.
-    Benefit(Icons.Default.Group, stringResource(R.string.onboarding_connect_unchanged))
-    Benefit(Icons.Default.Lock, stringResource(R.string.onboarding_connect_private))
+    Title(stringResource(R.string.pair_title), stringResource(R.string.onboarding_pair_body), onLongPress = onDemo)
+    Instruction(1, stringResource(R.string.onboarding_pair_sign_in))
+    Instruction(2, stringResource(R.string.onboarding_pair_emoji))
+    Instruction(3, stringResource(R.string.onboarding_pair_return))
     Spacer(Modifier.height(28.dp))
     if (paired) {
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
@@ -238,21 +269,22 @@ private fun ColumnScope.MessagesStep(
                 Text(stringResource(R.string.onboarding_connected), style = MaterialTheme.typography.titleMedium)
             }
         }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            stringResource(R.string.onboarding_permissions),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         Spacer(Modifier.height(20.dp))
-        Button(onClick = ::askThenNext, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.onboarding_continue)) }
+        if (busy) {
+            Row(Modifier.align(Alignment.CenterHorizontally).height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(12.dp))
+                Text(stringResource(R.string.onboarding_setting_up), style = MaterialTheme.typography.bodyLarge)
+            }
+        } else {
+            Button(onClick = onSetUp, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.onboarding_continue)) }
+        }
     } else {
         Button(onClick = onPair, modifier = Modifier.fillMaxWidth().height(64.dp), shape = RoundedCornerShape(20.dp)) {
             Icon(Icons.Default.Sms, null)
             Spacer(Modifier.width(12.dp))
-            Text(stringResource(R.string.onboarding_connect), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.onboarding_pair_connect), style = MaterialTheme.typography.titleMedium)
         }
-        Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onLater, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(stringResource(R.string.onboarding_later)) }
     }
 }
 
@@ -301,6 +333,18 @@ private fun ColumnScope.TranslationStep(vm: SettingsViewModel, onPlans: () -> Un
         modifier = Modifier.align(Alignment.CenterHorizontally),
     ) { Text(stringResource(R.string.action_not_now)) }
     if (ownKey) OwnKeyDialog(vm, onDismiss = { ownKey = false }, onDone = { ownKey = false; onFinish("own_key") })
+}
+
+/** A numbered step, laid out like [Benefit]. */
+@Composable
+private fun Instruction(number: Int, text: String) {
+    Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+            Text("$number", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Spacer(Modifier.width(16.dp))
+        Text(text, style = MaterialTheme.typography.titleMedium)
+    }
 }
 
 @Composable

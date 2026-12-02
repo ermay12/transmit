@@ -210,11 +210,13 @@ private object Routes {
     /** The paywall: plans, prices and purchase. */
     const val PLANS = "plans"
     const val USAGE = "usage"
-    const val PAIR = "pair"
+    /** [signIn]: straight to Google's sign-in, from onboarding. */
+    const val PAIR = "pair?signIn={signIn}"
     /** The reviewer demo's inbox and chats, entered from onboarding. Leaving the inbox ends the demo. */
     const val DEMO = "demo"
     const val DEMO_CHAT = "demo/chat/{threadId}"
     fun chat(id: Long) = "chat/$id"
+    fun pair(signIn: Boolean = false) = if (signIn) "pair?signIn=true" else "pair"
     fun demoChat(id: Long) = "demo/chat/$id"
     fun newChat(group: Boolean = false) = if (group) "new?group=true" else "new"
     fun models(slot: ModelSlot) = "models/${slot.name}"
@@ -291,7 +293,7 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
     NavHost(nav, startDestination = start) {
         composable(Routes.ONBOARDING) {
             OnboardingScreen(
-                viewModel { SettingsViewModel(c) }, onPair = { nav.navigate(Routes.PAIR) }, onPlans = openPlans,
+                viewModel { SettingsViewModel(c) }, onPair = { nav.navigate(Routes.pair(signIn = true)) }, onPlans = openPlans,
                 onDemo = { nav.navigate(Routes.DEMO) { launchSingleTop = true } },
             ) {
                 nav.navigate(Routes.HOME) { popUpTo(Routes.ONBOARDING) { inclusive = true } }
@@ -304,7 +306,7 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
                 onNew = { nav.navigate(Routes.newChat()) },
                 onSettings = { nav.navigate(Routes.settings()) },
                 onUsage = { nav.navigate(Routes.USAGE) },
-                onPair = { nav.navigate(Routes.PAIR) },
+                onPair = { nav.navigate(Routes.pair()) },
                 onPlans = openPlans,
                 onOwnKey = { nav.navigate(Routes.settings(ownKey = true)) },
             )
@@ -334,7 +336,7 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
                 onPlans = openPlans, onOwnKey = { nav.navigate(Routes.settings(ownKey = true)) },
             )
         }
-        composable(Routes.PAIR) {
+        composable(Routes.PAIR, arguments = listOf(navArgument("signIn") { type = NavType.BoolType; defaultValue = false })) { entry ->
             val context = androidx.compose.ui.platform.LocalContext.current
             PairingScreen(
                 c.bridge,
@@ -343,6 +345,7 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
                     nav.popBackStack()
                 },
                 onBack = { nav.popBackStack() },
+                signInFirst = entry.arguments?.getBoolean("signIn") == true,
             )
         }
         composable(Routes.CHAT, arguments = listOf(navArgument("threadId") { type = NavType.LongType })) { entry ->
@@ -351,7 +354,7 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
             val share = remember { pendingShare?.takeIf { it.threadId == threadId }?.share?.also { pendingShare = null } }
             val vm = viewModel { ChatViewModel(c.live, threadId, share?.text, share?.attachments.orEmpty()) }
             ChatScreen(
-                vm, onBack = { if (!nav.popBackStack()) onExit() }, onPair = { nav.navigate(Routes.PAIR) },
+                vm, onBack = { if (!nav.popBackStack()) onExit() }, onPair = { nav.navigate(Routes.pair()) },
                 onPlans = openPlans, onOwnKey = { nav.navigate(Routes.settings(ownKey = true)) },
             )
         }
@@ -403,7 +406,7 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
                 onBack = { nav.popBackStack() },
                 onModels = { nav.navigate(Routes.models(it)) },
                 onUsage = { nav.navigate(Routes.USAGE) },
-                onPair = { nav.navigate(Routes.PAIR) },
+                onPair = { nav.navigate(Routes.pair()) },
                 onPlans = openPlans,
                 openOwnKey = entry.arguments?.getBoolean("ownKey") == true,
             )

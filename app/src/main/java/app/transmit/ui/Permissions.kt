@@ -17,15 +17,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.NotificationManagerCompat
 import app.transmit.notify.Notifier
 
+/**
+ * Nothing is asked for during setup. Contacts are asked for in New chat ([rememberAllowContacts]); notifications from
+ * Home's banner ([rememberTurnOnMessageAlerts]).
+ */
 object Permissions {
-    /** Notifications only became a runtime permission in Android 13; before that they're on unless switched off. */
-    val runtime = listOfNotNull(
-        Manifest.permission.READ_CONTACTS,
-        Manifest.permission.POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU },
-    ).toTypedArray()
-
-    fun missing(context: Context) = runtime.filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-
     fun has(context: Context, permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
     /** Whether a new message can alert the user: notifications allowed, and the Messages channel not switched off. */
@@ -36,10 +32,44 @@ object Permissions {
     }
 }
 
+/**
+ * Asks for contacts. Called with fromTap = false when New chat opens, it shows Android's prompt only if the user hasn't
+ * turned it down; from the Allow button (fromTap = true), the prompt while Android will still show one, otherwise the
+ * app's settings page. [onDone] gets whether contacts are allowed.
+ */
 @Composable
-fun rememberPermissionsRequest(onResult: (Map<String, Boolean>) -> Unit): (Array<String>) -> Unit {
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions(), onResult)
-    return { perms -> launcher.launch(perms) }
+fun rememberAllowContacts(onDone: (Boolean) -> Unit): (fromTap: Boolean) -> Unit {
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    val done by rememberUpdatedState(onDone)
+    val permission = Manifest.permission.READ_CONTACTS
+    // [rationale before the prompt, the prompt came from a tap], kept across the recompositions while it's up.
+    val asked = remember { booleanArrayOf(false, false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // No rationale before or after a refusal: Android refused without asking, so only settings can allow it.
+        val rationaleAfter = activity?.shouldShowRequestPermissionRationale(permission) == true
+        if (!granted && asked[1] && !asked[0] && !rationaleAfter) openAppSettings(context)
+        done(granted)
+    }
+    return { fromTap ->
+        val rationale = activity?.shouldShowRequestPermissionRationale(permission) == true
+        when {
+            Permissions.has(context, permission) -> done(true)
+            // Turned down once: Android would ask again, but only when the user taps Allow.
+            !fromTap && rationale -> Unit
+            else -> {
+                asked[0] = rationale
+                asked[1] = fromTap
+                launcher.launch(permission)
+            }
+        }
+    }
+}
+
+private fun openAppSettings(context: Context) {
+    runCatching {
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null)))
+    }
 }
 
 /**

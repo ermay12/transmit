@@ -86,6 +86,12 @@ class ContactsRepository(private val context: Context, private val fixedNames: M
 
     fun canRead() = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
+    /** Contacts were just allowed: names found without the address book are looked up again in it. */
+    fun accessGranted() {
+        cache.clear()
+        _version.value++
+    }
+
     private fun observeIfNeeded() {
         if (observing || !canRead()) return
         observing = true

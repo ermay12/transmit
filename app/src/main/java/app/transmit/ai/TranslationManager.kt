@@ -97,8 +97,25 @@ class TranslationManager(
     }
 
     suspend fun translateIncoming(threadId: Long, key: String) {
-        val message = repo.message(key) ?: return
+        translateOne(threadId, repo.message(key) ?: return, preview = false)
+    }
+
+    /**
+     * The inbox preview of [threadId]: its newest message, [key], translated as opening the chat would translate it
+     * (sent ones only with [AppSettings.translateOutgoing]), so the inbox reads in the language being practiced
+     * before any chat is opened. Does nothing without AI, or when it's already translated. False when the message
+     * isn't here yet (right after pairing, the phone sends it a moment after the conversation).
+     */
+    suspend fun translatePreview(threadId: Long, key: String): Boolean {
+        if (!aiAvailable()) return true
+        translateOne(threadId, repo.message(key) ?: return false, preview = true)
+        return true
+    }
+
+    private suspend fun translateOne(threadId: Long, message: Message, preview: Boolean) {
+        val key = message.key
         val s = aiSettings()
+        if (preview && message.outgoing && !s.translateOutgoing) return
         val eff = policy.effective(threadId, s)
         if (!eff.autoTranslate || !isAutoTranslatable(message)) return
         val recent = repo.messages(threadId, s.contextMessages + 2)

@@ -18,11 +18,15 @@ From 1.0.6, languages_chosen also carries the practice language, native language
 From 1.0.7 (added 2026-11-30): pairing_failed (an error word and the stage), demo_opened, the once-per-install
 milestones first_chat_opened, first_translation_seen and first_message_sent (translated yes/no), and the tester user
 property. Set the effective date to the day this version goes live, before 1.0.7 reaches Play.
+From 1.0.8 (added 2026-12-02): the free week starts on its own once the user pairs (no button), and the inbox
+translates the newest message of its first ten chats without opening them (TranslationManager.translatePreview, called
+from HomeViewModel). Sections 3, 4, 5 and 7 changed. Set the effective date to the day this version goes live, before
+1.0.8 reaches Play.
 -->
 
 # Transmit privacy policy
 
-**Effective date:** November 30, 2026
+**Effective date:** December 2, 2026
 
 Transmit is an Android app for language learners. It shows your Google Messages chats with AI translation and a tutor. It's made by Eric Maynard, an individual developer ("I", "me"). This policy explains what Transmit does with your data, in plain language. If anything is unclear, write to me at ermay12@gmail.com. The free week, the plans and the rules for using them are in the [terms of service](https://transmit.ermay12.workers.dev/terms).
 
@@ -82,10 +86,10 @@ Transmit doesn't send the AI service contact names, phone numbers, photos, video
 
 ### When it is sent
 
-- **Automatically,** if auto-translation is on: as messages arrive, and for the newest few messages when you open a chat. It's on by default for chats with your contacts, chats with numbers that aren't in your contacts, and your own sent messages. You can turn each one off in **Settings → Translation**, or for one chat in its settings.
+- **Automatically,** if auto-translation is on: as messages arrive, for the newest message in each of the first ten chats in your inbox (so their previews show translated), and for the newest few messages when you open a chat. It's on by default for chats with your contacts, chats with numbers that aren't in your contacts, and your own sent messages. You can turn each one off in **Settings → Translation**, or for one chat in its settings.
 - **When you ask:** when you tap to translate, explain, check or listen to a message.
 - **Never** for messages that contain a verification code. Those are never translated automatically.
-- **Never** if you don't set up AI. Without the free week, a plan or your own key, translation stays off.
+- **Never** without AI. In the Google Play version, the free week starts on its own once you pair with Google Messages. If it can't start, and you don't subscribe or add your own key, translation stays off.
 
 ### Where it goes
 
@@ -133,7 +137,7 @@ AI can make mistakes. Check anything important.
 
 Transmit has a small server (a Cloudflare Worker with a Cloudflare D1 database, at `transmit.ermay12.workers.dev`). It hands out AI keys for the free week and for Google Play subscriptions, and keeps each key's allowance in step with Google Play. It never receives your messages, contacts, phone number, name, email address or Google account.
 
-**When you start the free week**, the app sends the server:
+**When the free week starts** (on its own, once you pair), the app sends the server:
 
 - your device's Android ID, an identifier Android gives Transmit on your phone;
 - a Google Play Integrity token. The server asks Google to check it, to confirm that this is the real Transmit from Google Play, on a genuine device.
@@ -166,7 +170,7 @@ The server deletes this record, and the subscription's AI key, 90 days after the
 ## 5. Google Play and Google Analytics
 
 - **Payments:** Google Play handles subscription payments under [Google's Privacy Policy](https://policies.google.com/privacy). I don't receive your card or payment details. Google Play tells me about orders, refunds and subscription states, and shows me order details in its developer console.
-- **Play Integrity:** when you start the free week, Google Play checks the app and the device. Google handles that data under the Google Play Terms of Service.
+- **Play Integrity:** when the free week starts, Google Play checks the app and the device. Google handles that data under the Google Play Terms of Service.
 
 ### Google Analytics
 
@@ -204,8 +208,7 @@ Google Analytics keeps this data for 14 months, then deletes it. Google handles 
 
 ## 7. Your choices and rights
 
-- **Use Transmit without AI.** Don't start the free week or add a key, and translation stays off.
-- **Limit what is sent.** Turn off auto-translation in **Settings → Translation**, or for one chat.
+- **Limit what is sent.** Turn off auto-translation in **Settings → Translation**, or for one chat. Then a message goes to the AI service only when you tap to translate, explain, check or listen to it.
 - **Choose your provider.** Use your own API key in **Settings → Advanced**.
 - **Contacts and notifications** are optional. You can turn either permission off in Android's settings.
 - **Delete data on your phone.** Unpair, clear Transmit's storage, or uninstall.

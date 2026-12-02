@@ -79,9 +79,6 @@ object Analytics {
     fun languagesChosen(practice: String, native: String, level: String) =
         log("languages_chosen", "practice_language" to practice, "native_language" to native, "level" to level)
 
-    /** Onboarding: "Connect later" on the Google Messages step. */
-    fun pairingSkipped() = log("pairing_skipped")
-
     /** Google's sign-in page opened inside the app. */
     fun googleSignInOpened() = log("signin_opened")
 
@@ -104,7 +101,10 @@ object Analytics {
      */
     fun pairingFailed(reason: String, stage: String) = log("pairing_failed", "reason" to reason, "stage" to stage)
 
-    /** Onboarding done. [ai]: "trial", "plan", "own_key" or "none". */
+    /**
+     * Onboarding done. [ai]: "trial" (since 1.0.8 the free week starts on its own once paired), "plan", "own_key" or
+     * "none". Versions before 1.0.8 also sent pairing_skipped, for "Do this later" on the pairing step.
+     */
     fun onboardingFinished(ai: String) = log("onboarding_finished", "ai" to ai)
 
     /** A new demo session with the sample chats started. */

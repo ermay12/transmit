@@ -4,6 +4,8 @@
 - `purchase_play_updating`: when Google Play says a plan is already owned, the app now restores; this shows only if nothing active is found. It replaces `purchase_already_owned` ("You already have this plan. Manage it in Google Play."), which an ended subscriber saw while Play's list was out of date. Wording from product.
 - `onboarding_connect_unchanged` and `onboarding_connect_private`: two lines on onboarding step 2, which looked half empty. They repeat claims already made in `pair_intro`, the store description and the privacy policy; nothing new is claimed.
 
+**Needs review (simplified onboarding, 2026-12-02):** step 2 is now "Pair with Google Messages", and the free-week screen shows only when the free week can't start. The pairing step's copy was approved in chat on 2026-12-01 (`onboarding_pair_*`). New and not yet reviewed, each marked "(new in 1.0.8)" below: `onboarding_setting_up`, the free-week notice (`banner_free_week_days`, `banner_free_week_last`, `banner_see_plans`), the notifications banner (`banner_alerts_off`, `banner_alerts_off_body`, `banner_alerts_turn_on`; it was hardcoded as "Notifications are off" / "You won't be alerted to new messages" / "Turn on") and New chat's contacts row (`new_chat_contacts`, `new_chat_contacts_allow`). Removed: `onboarding_connect_title`, `onboarding_connect_body`, `onboarding_connect_unchanged`, `onboarding_connect_private`, `onboarding_connect`, `onboarding_later` and `onboarding_permissions`.
+
 Reflects commit 246e412, plus the strings for switching Plus to Transmit (added on top of ff86e3f), and the Play compliance strings: the privacy policy link, the AI disclosures, the auto-renew line and the reviewer demo (added on top of fa4eeb4), the 1.0.0-beta5 plan changes: no Keep Plus, one calm message for any Google Play error, and plans whose renewal is off (added on top of 5a55df4), and the 1.0.0-beta6 changes: Google Play's refusal of a new subscription says nothing was charged, and a chat's strip for a used-up month carries the next step (added on top of 59bc079).
 
 The privacy policy link (`privacy_policy`) opens https://transmit.ermay12.workers.dev/privacy. Where it follows a disclosure, the two read as one paragraph, the link last. The demo's sample messages are in `app/src/main/java/app/transmit/demo/DemoChats.kt`, not in strings.xml, since they're content rather than copy.
@@ -18,33 +20,33 @@ The privacy policy link (`privacy_policy`) opens https://transmit.ermay12.worker
 | Onboarding: what you practice | `onboarding_level` | Your level |
 | Onboarding: what you practice | `onboarding_change` | Change |
 | Onboarding: what you practice | `onboarding_continue` | Continue |
-| Onboarding: connect | `onboarding_connect_title` | Connect your messages |
-| Onboarding: connect | `onboarding_connect_body` | Transmit works with Google Messages on your phone, like Messages for Web. Your texts keep going through Google Messages. |
-| Onboarding: connect (new in beta7) | `onboarding_connect_unchanged` | Nothing changes for the people you text. |
-| Onboarding: connect (new in beta7) | `onboarding_connect_private` | Your messages never reach Transmit's server. |
-| Onboarding: connect | `onboarding_connect` | Connect Google Messages |
-| Onboarding: connect | `onboarding_later` | Do this later |
-| Onboarding: connect | `onboarding_connected` | Connected to Google Messages |
-| Onboarding: connect | `onboarding_permissions` | Next, allow contacts and notifications so your chats show names and you hear about new messages. |
-| Onboarding: connect | `onboarding_continue` | Continue |
-| Onboarding: connect (accessibility action on the heading, which opens the demo when long-pressed) | `demo_open` | Open the demo |
+| Onboarding: pair | `pair_title` | Pair with Google Messages |
+| Onboarding: pair (approved 2026-12-01) | `onboarding_pair_body` | You must connect Transmit to Google Messages to send and receive texts. |
+| Onboarding: pair (approved 2026-12-01) | `onboarding_pair_sign_in` | Sign in to the Google account Google Messages uses |
+| Onboarding: pair (approved 2026-12-01) | `onboarding_pair_emoji` | Tap the matching emoji in Google Messages |
+| Onboarding: pair (approved 2026-12-01) | `onboarding_pair_return` | Come back to Transmit |
+| Onboarding: pair (approved 2026-12-01) | `onboarding_pair_connect` | Connect |
+| Onboarding: pair, back from pairing | `onboarding_connected` | Connected to Google Messages |
+| Onboarding: pair, while the free week starts (new in 1.0.8) | `onboarding_setting_up` | Turning on translation… |
+| Onboarding: pair, already paired | `onboarding_continue` | Continue |
+| Onboarding: pair (accessibility action on the heading, which opens the demo when long-pressed) | `demo_open` | Open the demo |
 | Demo inbox | `demo_label` | Demo (shown as DEMO) |
 | Demo inbox | `demo_title` | Sample chats |
 | Demo inbox | `demo_exit` | Exit demo |
 | Demo inbox | `demo_banner_title` | You're in the demo |
 | Demo inbox | `demo_banner_body` | These chats are samples, so nothing you send here reaches anyone. Translation and the tutor work as they do in your own chats. |
 | Demo chat (top bar, under the name) | `demo_label` | Demo (shown as DEMO) |
-| Onboarding: turn on translation | `turn_on_title` | Turn on translation |
-| Onboarding: turn on translation | `onboarding_translation_body` | Read every message in the language you're practicing, and reply with confidence. |
-| Onboarding: turn on translation | `onboarding_benefit_translate` | Translations as you chat |
-| Onboarding: turn on translation | `onboarding_benefit_tutor` | A tutor that checks your replies |
-| Onboarding: turn on translation | `onboarding_benefit_explain` | Words and grammar explained |
-| Onboarding: turn on translation | `access_start_trial` | Start your free week |
-| Onboarding: turn on translation | `access_trial_subtext` | 7 days free. No card needed. |
-| Onboarding: turn on translation | `ai_disclosure_managed` | Messages you translate, listen to or ask the tutor about are sent to our AI provider to process them. They aren't stored or used for training. |
-| Onboarding: turn on translation | `privacy_policy` | Privacy policy |
-| Onboarding: turn on translation | `access_own_key` | Use my own AI key |
-| Onboarding: turn on translation | `action_not_now` | Not now |
+| Onboarding: turn on translation (only when the free week can't start) | `turn_on_title` | Turn on translation |
+| Onboarding: turn on translation (only when the free week can't start) | `onboarding_translation_body` | Read every message in the language you're practicing, and reply with confidence. |
+| Onboarding: turn on translation (only when the free week can't start) | `onboarding_benefit_translate` | Translations as you chat |
+| Onboarding: turn on translation (only when the free week can't start) | `onboarding_benefit_tutor` | A tutor that checks your replies |
+| Onboarding: turn on translation (only when the free week can't start) | `onboarding_benefit_explain` | Words and grammar explained |
+| Onboarding: turn on translation (only when the free week can't start) | `access_start_trial` | Start your free week |
+| Onboarding: turn on translation (only when the free week can't start) | `access_trial_subtext` | 7 days free. No card needed. |
+| Onboarding: turn on translation (only when the free week can't start) | `ai_disclosure_managed` | Messages you translate, listen to or ask the tutor about are sent to our AI provider to process them. They aren't stored or used for training. |
+| Onboarding: turn on translation (only when the free week can't start) | `privacy_policy` | Privacy policy |
+| Onboarding: turn on translation (only when the free week can't start) | `access_own_key` | Use my own AI key |
+| Onboarding: turn on translation (only when the free week can't start) | `action_not_now` | Not now |
 | Onboarding: turn on translation, not from Play | `play_get` | Get Transmit on Google Play |
 | Onboarding: turn on translation, not from Play | `play_needed_free_week` | The free week needs Transmit installed from Google Play. |
 | Onboarding: turn on translation, not from Play | `access_own_key` | Use my own AI key |
@@ -284,6 +286,15 @@ The privacy policy link (`privacy_policy`) opens https://transmit.ermay12.worker
 | Home banner: ended, not from Play | `play_needed_subscribe` | Subscriptions need Transmit installed from Google Play. |
 | Home banner: ended, not from Play | `play_get` | Get Transmit on Google Play |
 | Home banner: ended, not from Play | `access_own_key` | Use my own AI key |
+| Home banner: free week, from day 2 (new in 1.0.8) | `banner_free_week_days` | Free week: %1$d days left |
+| Home banner: free week, last day (new in 1.0.8) | `banner_free_week_last` | Last day of your free week |
+| Home banner: free week, last day | `banner_subscribe_to_keep` | Subscribe to keep translating. |
+| Home banner: free week (new in 1.0.8) | `banner_see_plans` | See plans |
+| Home banner: notifications off (new in 1.0.8) | `banner_alerts_off` | Turn on notifications |
+| Home banner: notifications off (new in 1.0.8) | `banner_alerts_off_body` | See new texts translated as soon as they arrive. |
+| Home banner: notifications off (new in 1.0.8) | `banner_alerts_turn_on` | Turn on |
+| New chat, contacts not allowed (new in 1.0.8) | `new_chat_contacts` | Allow contacts to find people by name |
+| New chat, contacts not allowed (new in 1.0.8) | `new_chat_contacts_allow` | Allow |
 | Home banner: free week nearly used | `banner_trial_nearly` | You've used %1$d%% of your free week's AI |
 | Home banner: free week nearly used | `banner_trial_nearly_body` | Subscribe to keep translating after it runs out. |
 | Home banner: free week nearly used | `plan_subscribe` | Subscribe |

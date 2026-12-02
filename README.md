@@ -55,7 +55,7 @@ Learning a new language takes lots of natural input and supervised output practi
 - Transmit connects to Google Messages the same way Messages for Web does. Google Messages allows one web session at a time, so connecting Transmit signs out Messages for Web elsewhere, and the reverse.
 - An internet connection for translation and the tutor.
 
-Want to look around first? On the "Connect your messages" step of setup, long-press the heading to open a demo with sample chats.
+Want to look around first? On the "Pair with Google Messages" step of setup, long-press the heading to open a demo with sample chats.
 
 ## Privacy
 

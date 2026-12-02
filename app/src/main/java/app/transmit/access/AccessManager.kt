@@ -134,6 +134,14 @@ class AccessManager(
         .stateIn(scope, SharingStarted.Eagerly, false)
 
     /**
+     * The stage of Home's free-week notice that was dismissed for this free week: "days" (the days-left notice, hidden
+     * until the last day) or "last" (both). Null while neither is.
+     */
+    val freeWeekNoticeDismissed: StateFlow<String?> = store.state.map { it.freeWeekNoticeDismissed }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /**
      * "You've used this month's AI", for a chat to show once per allowance period: a subscription ran out, the Worker
      * was asked once in case it had renewed ([limitReached]), and it hadn't. Null otherwise, and once
      * [usedUpPromptShown] has recorded it for this period (across restarts). A trial that runs out ends instead.
@@ -194,6 +202,9 @@ class AccessManager(
     suspend fun dismissOffStrip() = store.update { it.copy(offStripDismissed = true) }
 
     suspend fun dismissOffBanner() = store.update { it.copy(offBannerDismissed = true) }
+
+    /** [stage]: "days" or "last", for this free week. */
+    suspend fun dismissFreeWeekNotice(stage: String) = store.update { s -> s.copy(freeWeekNoticeDismissedFor = s.allowancePeriod?.let { "$it|$stage" }) }
 
     /** The used-up dialog was shown: not again this allowance period. */
     suspend fun usedUpPromptShown() = store.update { it.copy(usedUpPromptedFor = it.allowancePeriod) }

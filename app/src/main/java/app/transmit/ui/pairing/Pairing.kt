@@ -65,12 +65,14 @@ import app.transmit.ui.components.StatusBanner
 /**
  * Links Transmit to Google Messages, like Messages for Web, on the same phone: sign in to Google in the app, then
  * confirm an emoji in Google Messages. There's no QR code option: Transmit runs on the phone that would have to scan it.
+ * [signInFirst] (from onboarding, whose step already explains all this) opens Google's sign-in straight away, and
+ * leaving it leaves pairing.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PairingScreen(bridge: GmBridge, onDone: () -> Unit, onBack: () -> Unit) {
+fun PairingScreen(bridge: GmBridge, onDone: () -> Unit, onBack: () -> Unit, signInFirst: Boolean = false) {
     val state by bridge.state.collectAsStateWithLifecycle()
-    var signingIn by rememberSaveable { mutableStateOf(false) }
+    var signingIn by rememberSaveable { mutableStateOf(signInFirst) }
     var started by remember { mutableStateOf(false) }
     var cookies by remember { mutableStateOf<Map<String, String>?>(null) }
     val pairing = state as? BridgeState.Pairing
@@ -105,7 +107,7 @@ fun PairingScreen(bridge: GmBridge, onDone: () -> Unit, onBack: () -> Unit) {
                 started = true
                 bridge.startGooglePairing(c)
             },
-            onBack = { signingIn = false },
+            onBack = { if (signInFirst) onBack() else signingIn = false },
         )
         return
     }

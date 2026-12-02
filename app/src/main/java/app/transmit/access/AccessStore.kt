@@ -57,6 +57,11 @@ data class StoredAccess(
     val limitCheckedFor: String? = null,
     /** The [allowancePeriod] the "You've used this month's AI" dialog was shown for: once per period. */
     val usedUpPromptedFor: String? = null,
+    /**
+     * Which of Home's free-week notices was dismissed, as "<[allowancePeriod]>|<stage>": "days" hides the days-left
+     * notice until the last day, "last" hides the last day's too. A new free week shows them again.
+     */
+    val freeWeekNoticeDismissedFor: String? = null,
 ) {
     fun resolve(now: Long): AiAccess {
         if (ownKey) return AiAccess.Byok
@@ -91,6 +96,10 @@ data class StoredAccess(
         }
 
     val warningDismissed: Boolean get() = warningDismissedFor != null && warningDismissedFor == allowancePeriod
+
+    /** The free-week notice stage dismissed for this free week ("days" or "last"), or null. */
+    val freeWeekNoticeDismissed: String?
+        get() = allowancePeriod?.let { p -> freeWeekNoticeDismissedFor?.takeIf { it.startsWith("$p|") }?.removePrefix("$p|") }
 
     /** A trial or subscription that still gives AI, whichever mode the user picked. */
     fun hasActiveEntitlement(now: Long) = copy(ownKey = false).resolve(now).isManaged
@@ -133,6 +142,7 @@ class AccessStore(private val store: DataStore<Preferences>, private val hasOwnK
         val offBannerDismissed = booleanPreferencesKey("off_banner_dismissed")
         val limitCheckedFor = stringPreferencesKey("limit_checked_for")
         val usedUpPromptedFor = stringPreferencesKey("used_up_prompted_for")
+        val freeWeekNoticeDismissedFor = stringPreferencesKey("free_week_notice_dismissed_for")
     }
 
     companion object {
@@ -169,6 +179,7 @@ class AccessStore(private val store: DataStore<Preferences>, private val hasOwnK
                 offBannerDismissed = p[K.offBannerDismissed] ?: false,
                 limitCheckedFor = p[K.limitCheckedFor],
                 usedUpPromptedFor = p[K.usedUpPromptedFor],
+                freeWeekNoticeDismissedFor = p[K.freeWeekNoticeDismissedFor],
             )
         }
 
@@ -216,6 +227,7 @@ class AccessStore(private val store: DataStore<Preferences>, private val hasOwnK
             if (s.offBannerDismissed) p[K.offBannerDismissed] = true else p.remove(K.offBannerDismissed)
             if (s.limitCheckedFor != null) p[K.limitCheckedFor] = s.limitCheckedFor else p.remove(K.limitCheckedFor)
             if (s.usedUpPromptedFor != null) p[K.usedUpPromptedFor] = s.usedUpPromptedFor else p.remove(K.usedUpPromptedFor)
+            if (s.freeWeekNoticeDismissedFor != null) p[K.freeWeekNoticeDismissedFor] = s.freeWeekNoticeDismissedFor else p.remove(K.freeWeekNoticeDismissedFor)
         }
     }
 }

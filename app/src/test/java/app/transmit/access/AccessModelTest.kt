@@ -43,6 +43,7 @@ class AccessModelTest {
             StoredAccess(entitlement = Entitlement.Subscription(Tier.STANDARD, null), ended = EndReason.SUBSCRIPTION_ENDED),
             StoredAccess(ownKey = true, entitlement = Entitlement.Trial(now + day)),
             StoredAccess(offStripDismissed = true, warningDismissedFor = "trial:1", inUseElsewhere = true),
+            StoredAccess(entitlement = Entitlement.Trial(now + day), freeWeekNoticeDismissedFor = "trial:${now + day}|days"),
             StoredAccess(entitlement = Entitlement.Subscription(Tier.PLUS, now + 9 * day, pendingSwitch = PlanSwitch(Tier.STANDARD, now + 9 * day)), keyHash = "h2"),
         )
         for (s in states) {
@@ -77,6 +78,17 @@ class AccessModelTest {
         assertTrue(worker.yieldsTo(AllowanceBaseline(4.5, 0.0001, at = now + 1, limitAt = now + 1)))
         // Seeing a newer limit isn't enough if the spending it counts is older.
         assertFalse(worker.yieldsTo(AllowanceBaseline(4.5, 3.0, at = now - 1, limitAt = now + 1)))
+    }
+
+    /** A dismissed free-week notice belongs to that free week: a later one shows its notices again. */
+    @Test
+    fun aDismissedFreeWeekNoticeIsForThatFreeWeekOnly() {
+        val week = StoredAccess(entitlement = Entitlement.Trial(now + 3 * day))
+        assertNull(week.freeWeekNoticeDismissed)
+        assertEquals("days", week.copy(freeWeekNoticeDismissedFor = "trial:${now + 3 * day}|days").freeWeekNoticeDismissed)
+        assertEquals("last", week.copy(freeWeekNoticeDismissedFor = "trial:${now + 3 * day}|last").freeWeekNoticeDismissed)
+        assertNull(week.copy(freeWeekNoticeDismissedFor = "trial:${now - 9 * day}|last").freeWeekNoticeDismissed)
+        assertNull(StoredAccess(freeWeekNoticeDismissedFor = "trial:1|days").freeWeekNoticeDismissed)
     }
 
     @Test

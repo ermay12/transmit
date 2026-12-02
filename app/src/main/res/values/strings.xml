@@ -37,7 +37,10 @@
     <string name="ai_disclosure_own_key">Messages you translate, listen to or ask the tutor about are sent to %1$s to process them. Its terms say whether they\'re stored or used for training.</string>
     <string name="ai_disclosure_own_key_custom">Messages you translate, listen to or ask the tutor about are sent to the provider you choose to process them. Its terms say whether they\'re stored or used for training.</string>
 
-    <!-- Onboarding: what you're practicing, connecting Google Messages, turning on translation. -->
+    <!--
+    Onboarding: what you're practicing, then pairing with Google Messages. Once paired, the free week starts on its own;
+    only if it can't start does a third step (turn_on_title, onboarding_translation_body) offer the other ways in.
+    -->
     <string name="onboarding_continue">Continue</string>
     <string name="onboarding_practice_title">What are you practicing?</string>
     <string name="onboarding_practice_body">Texts from friends arrive in the language you\'re practicing. Your replies reach them in the language you speak.</string>
@@ -45,15 +48,13 @@
     <string name="onboarding_speak">I speak</string>
     <string name="onboarding_level">Your level</string>
     <string name="onboarding_change">Change</string>
-    <string name="onboarding_connect_title">Connect your messages</string>
-    <string name="onboarding_connect_body">Transmit works with Google Messages on your phone, like Messages for Web. Your texts keep going through Google Messages.</string>
-    <!-- Step 2's reassurances: the same claims as pair_intro, the store listing and the privacy policy. Nothing new. -->
-    <string name="onboarding_connect_unchanged">Nothing changes for the people you text.</string>
-    <string name="onboarding_connect_private">Your messages never reach Transmit\'s server.</string>
-    <string name="onboarding_connect">Connect Google Messages</string>
-    <string name="onboarding_later">Do this later</string>
+    <string name="onboarding_pair_body">You must connect Transmit to Google Messages to send and receive texts.</string>
+    <string name="onboarding_pair_sign_in">Sign in to the Google account Google Messages uses</string>
+    <string name="onboarding_pair_emoji">Tap the matching emoji in Google Messages</string>
+    <string name="onboarding_pair_return">Come back to Transmit</string>
+    <string name="onboarding_pair_connect">Connect</string>
     <string name="onboarding_connected">Connected to Google Messages</string>
-    <string name="onboarding_permissions">Next, allow contacts and notifications so your chats show names and you hear about new messages.</string>
+    <string name="onboarding_setting_up">Turning on translation…</string>
     <string name="onboarding_translation_body">Read every message in the language you\'re practicing, and reply with confidence.</string>
     <string name="onboarding_benefit_translate">Translations as you chat</string>
     <string name="onboarding_benefit_tutor">A tutor that checks your replies</string>
@@ -146,6 +147,14 @@
     <string name="banner_resets_upgrade">Resets %1$s. Transmit Plus has twice the AI.</string>
     <string name="banner_plus_twice">Transmit Plus has twice the AI.</string>
     <string name="banner_upgrade">Upgrade</string>
+    <!-- The free week starts on its own when the user pairs; from its second day, Home says it's running. -->
+    <string name="banner_free_week_days">Free week: %1$d days left</string>
+    <string name="banner_free_week_last">Last day of your free week</string>
+    <string name="banner_see_plans">See plans</string>
+    <!-- Notifications aren't asked for during setup; this banner asks once the user is in. -->
+    <string name="banner_alerts_off">Turn on notifications</string>
+    <string name="banner_alerts_off_body">See new texts translated as soon as they arrive.</string>
+    <string name="banner_alerts_turn_on">Turn on</string>
 
     <!-- How much of the managed AI is used: a percentage, never dollars. -->
     <string name="allowance_trial">Your free week\'s AI</string>
@@ -335,4 +344,8 @@
     <string name="double_alerts_open">Open Google Messages settings</string>
     <string name="settings_double_alerts">Double notifications</string>
     <string name="settings_double_alerts_summary">Turn off Google Messages\' notifications for new texts</string>
+
+    <!-- New chat: contacts are asked for here, where they're needed, rather than during setup. -->
+    <string name="new_chat_contacts">Allow contacts to find people by name</string>
+    <string name="new_chat_contacts_allow">Allow</string>
 </resources>

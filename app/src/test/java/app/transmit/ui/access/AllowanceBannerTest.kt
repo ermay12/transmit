@@ -110,6 +110,31 @@ class AllowanceBannerTest {
         assertNull(usedUpStrip(AiAccess.Ended(EndReason.TRIAL_USED_UP), canBuy = true))
     }
 
+    /** The free week starts on its own at pairing, so Home says it's running, but only from its second day. */
+    @Test
+    fun theFreeWeekNoticeWaitsForDayTwoAndTheLastDayHasItsOwn() {
+        val start = 1_000_000_000_000L
+        val week = AiAccess.Trial(start + 7 * day)
+        // Day one stays quiet.
+        assertNull(freeWeekBanner(week, start))
+        assertNull(freeWeekBanner(week, start + day - 1))
+        // Day two onwards: the days left, then the plans.
+        val days = freeWeekBanner(week, start + day)!!
+        assertEquals(listOf("Free week: 6 days left", "See plans"), days.texts())
+        assertEquals(BannerDismiss.FREE_WEEK_DAYS, days.dismiss)
+        assertEquals(BannerAction.PLANS, days.does)
+        assertEquals("Free week: 2 days left", TestStrings.resolve(freeWeekBanner(week, start + 5 * day + 1)!!.title))
+        // The last 24 hours: a notice of its own, so dismissing the days-left one doesn't hide it.
+        val last = freeWeekBanner(week, start + 6 * day)!!
+        assertEquals(listOf("Last day of your free week", "Subscribe to keep translating.", "See plans"), last.texts())
+        assertEquals(BannerDismiss.FREE_WEEK_LAST_DAY, last.dismiss)
+        // Over, not a free week, or nothing to buy: nothing.
+        assertNull(freeWeekBanner(week, start + 7 * day))
+        assertNull(freeWeekBanner(standard, start + 3 * day))
+        assertNull(freeWeekBanner(AiAccess.None, start + 3 * day))
+        assertNull(freeWeekBanner(week, start + 3 * day, canBuy = false))
+    }
+
     @Test
     fun theFreeWeekFailureReasonsNeverSayTrial() {
         for (code in app.transmit.access.AccessErrorCode.entries) {

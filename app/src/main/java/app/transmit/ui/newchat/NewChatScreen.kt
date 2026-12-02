@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Keyboard
@@ -39,6 +40,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,19 +55,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.transmit.AppContainer
+import app.transmit.R
 import app.transmit.Share
 import app.transmit.data.PhoneContact
 import app.transmit.gm.NotConnectedException
 import app.transmit.messaging.PhoneNumbers
 import app.transmit.ui.components.Avatar
+import app.transmit.ui.rememberAllowContacts
 import app.transmit.ui.share.SharePreview
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,9 +82,25 @@ data class Recipient(val address: String, val label: String)
 
 class NewChatViewModel(private val c: AppContainer) : ViewModel() {
     val contacts = MutableStateFlow<List<PhoneContact>?>(null)
+    /** Contacts aren't asked for during setup; this screen asks. */
+    val canReadContacts = MutableStateFlow(c.contacts.canRead())
 
     init {
+        load()
+    }
+
+    private fun load() {
         viewModelScope.launch { contacts.value = if (c.contacts.canRead()) c.contacts.phoneContacts() else emptyList() }
+    }
+
+    /** After Android's prompt or a trip to settings: loads the address book once it's allowed. */
+    fun contactsChecked() {
+        val now = c.contacts.canRead()
+        if (now && !canReadContacts.value) {
+            c.contacts.accessGranted()
+            load()
+        }
+        canReadContacts.value = now
     }
 
     suspend fun threadFor(recipients: List<String>): Long = withContext(Dispatchers.IO) { c.messaging.threadIdFor(recipients) }
@@ -90,6 +112,21 @@ internal fun looksLikeNumber(q: String) = q.count { it.isDigit() } >= 3 && q.all
 @Composable
 fun NewChatScreen(vm: NewChatViewModel, share: Share?, startInGroupMode: Boolean = false, onBack: () -> Unit, onOpen: (Long) -> Unit) {
     val contacts by vm.contacts.collectAsStateWithLifecycle()
+    val canReadContacts by vm.canReadContacts.collectAsStateWithLifecycle()
+    val allowContacts = rememberAllowContacts { vm.contactsChecked() }
+    // Asked once per visit (not again on rotation); a refusal leaves the Allow row.
+    var contactsAsked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!contactsAsked) {
+            contactsAsked = true
+            allowContacts(false)
+        }
+    }
+    // Back from the app's settings page, where contacts may have been allowed.
+    LifecycleResumeEffect(Unit) {
+        vm.contactsChecked()
+        onPauseOrDispose { }
+    }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var query by remember { mutableStateOf("") }
@@ -172,6 +209,9 @@ fun NewChatScreen(vm: NewChatViewModel, share: Share?, startInGroupMode: Boolean
                         RecipientRow(name = r.label, detail = null, seed = r.address, photo = null, icon = true) { pick(r) }
                     }
                 }
+                if (!canReadContacts) {
+                    item("contacts-access") { AllowContactsRow(onAllow = { allowContacts(true) }) }
+                }
                 when {
                     list == null -> item("loading") {
                         Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -189,6 +229,16 @@ fun NewChatScreen(vm: NewChatViewModel, share: Share?, startInGroupMode: Boolean
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AllowContactsRow(onAllow: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(Icons.Default.Contacts, null, tint = MaterialTheme.colorScheme.primary) }
+        Spacer(Modifier.width(14.dp))
+        Text(stringResource(R.string.new_chat_contacts), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        TextButton(onClick = onAllow) { Text(stringResource(R.string.new_chat_contacts_allow)) }
     }
 }
 
