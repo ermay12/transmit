@@ -172,14 +172,9 @@ class AppContainer(val context: Context) {
     val trialCheck = accessServices.attestation
     val ai = AiService(settings, secrets, accessServices.managedAi)
     /**
-     * The user's own messages, as the inbox, chats, notifications and share targets work on them: Google Messages', or
-     * in SMS mode the phone's own SMS/MMS. Read `live.current` when it's needed; it changes with the mode.
-     */
-    val live = LiveWorkspace(modes.state, rcs = Workspace.live(this, gm), makeSms = { Workspace.live(this, sms) }, scope = scope)
-
-    /**
      * SMS mode's inbox, sending and receiving: the phone's own SMS/MMS, while Transmit is the default SMS app. Made on
-     * first use, by SMS mode or by a text arriving (the receivers reach it here).
+     * first use, by SMS mode or by a text arriving (the receivers reach it here). Declared before [live], which makes
+     * it at once when the app starts in SMS mode.
      */
     val sms: SmsTransport by lazy {
         SmsTransport.create(
@@ -189,6 +184,12 @@ class AppContainer(val context: Context) {
             copyTranslations = { from, to -> dao.copyTranslations(from, to) },
         )
     }
+
+    /**
+     * The user's own messages, as the inbox, chats, notifications and share targets work on them: Google Messages', or
+     * in SMS mode the phone's own SMS/MMS. Read `live.current` when it's needed; it changes with the mode.
+     */
+    val live = LiveWorkspace(modes.state, rcs = Workspace.live(this, gm), makeSms = { Workspace.live(this, sms) }, scope = scope)
 
     /**
      * A text arrived for Transmit as the default SMS app: SMS mode is on, or comes on now if the role came a moment ago
