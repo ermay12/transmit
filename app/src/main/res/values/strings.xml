@@ -68,8 +68,8 @@
     <string name="onboarding_sms_title">Make Transmit your texting app</string>
     <string name="onboarding_sms_body">See your texts in %1$s right away.</string>
     <string name="onboarding_sms_rcs_instead">Use RCS with Google Messages instead</string>
-    <!-- Under Continue on step 2, followed by the privacy policy link. Not shown yet: the owner hasn't decided. -->
-    <string name="onboarding_ai_note">Your texts are translated by AI ·</string>
+    <!-- Under Continue on step 2, followed by the privacy policy link. Never mention AI in onboarding (owner). -->
+    <string name="onboarding_translation_note">Your texts are translated ·</string>
     <!-- The SMS-mode inbox's banner, and Settings' row in SMS mode. -->
     <string name="rcs_banner">You will miss RCS texts until you enable them</string>
     <string name="rcs_title">Turn on RCS</string>

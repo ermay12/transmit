@@ -33,6 +33,7 @@ Persist the mode (`NONE` / `SMS` / `RCS`). The UI switches at runtime without a 
    - Heading: "Make Transmit your texting app"
    - One line: "See your texts in {practice language} right away."
    - Primary button "Continue": opens the system role dialog (`createRequestRoleIntent(ROLE_SMS)`). If Android stops showing the dialog after repeated denials, open the default-apps settings instead.
+   - Under Continue: "Your texts are translated · Privacy policy" (the policy linked). Onboarding copy never mentions AI (owner, 2026-12-05).
    - Secondary text button "Use RCS with Google Messages instead": the existing Pair step (Google sign-in → emoji). Back from it returns here.
    - Warm Play Integrity on this screen, as the Pair step does today.
    - Keep the demo long-press on the heading.
@@ -127,6 +128,8 @@ Texting keeps working with translation off: reading, sending, notifications, eve
 - `adb emu sms send <number> "<text>"` for incoming texts.
 - A second emulator for two-way SMS.
 - Role switching through Settings → Default apps.
+
+A real-phone session uses the `smstest` build ("Transmit Test"), which installs beside the Play copy: `docs/product/sms-phone-test.md`.
 
 Agents **never** touch the physical phones. Always set `ANDROID_SERIAL=emulator-5554` or `adb -s emulator-5554` (a bare `installDebug` installs on every device). A final real-phone check of SMS mode needs the owner's explicit OK at that time, because it changes their default SMS app.
 
@@ -287,7 +290,7 @@ Phase 3 is merged (`adfb935`; only these Progress notes conflicted, both kept), 
 | 10. Release build (R8) | Pass for 1 and 4, including reply and mark read. Its manifest has exactly the five SMS permissions + READ_PHONE_STATE and no debug receivers. A sideloaded release can't start the free week (it needs Play), so the failure step shows and translation wasn't checked in release. |
 
 **Not fixed (for the owner):**
-- Turn on RCS's step 1 still says "Open Messages" when the button says "Get Google Messages".
+- ~~Turn on RCS's step 1 still says "Open Messages" when the button says "Get Google Messages".~~ Fixed below.
 - Opening a chat that needs translating shows the originals for about a frame before the shimmer (known).
 
 **Still needs a real phone (owner's OK):**
@@ -303,3 +306,10 @@ Phase 3 is merged (`adfb935`; only these Progress notes conflicted, both kept), 
 - versionCode is the commit count, so an APK built before a commit won't install over a newer one (INSTALL_FAILED_VERSION_DOWNGRADE): rebuild.
 - `cmd alarm set-time` leaves texts sent meanwhile future-dated in the store; on this emulator they sort first.
 - `pm clear` keeps the SMS role. Give it to Google Messages first, or onboarding resumes straight into setup.
+
+### Real-phone build and small fixes, 2026-12-05
+
+- **`smstest` build type** (`app/build.gradle.kts`): debug's code, resources and manifest (`sourceSets`), as "Transmit Test", `com.ermay12.transmit.smstest`, versionName `…-smstest`. Analytics off three ways: `firebase_analytics_collection_deactivated=true` (a placeholder in the debug manifest, false for debug), `BuildConfig.ANALYTICS=false` (TransmitApp never enables collection) and so no Firebase instance in `Analytics`. `app/src/smstest/google-services.json` is the Play app's with the package name changed, only for the plugin. Provider authorities all use `${applicationId}` / `packageName`. How to use it on a phone: `sms-phone-test.md`.
+- **Verified on emulator-5554** beside the debug `com.ermay12.transmit`: both installed; the real role dialog lists "Transmit" and "Transmit Test" separately and Transmit Test took the role; the inbox with history and translations; an incoming SMS stored, notified and translated; the role back to Google Messages shows Connect Google Messages. Logcat: "App measurement deactivated via the manifest", "Event not sent since app measurement is disabled", no uploads. Then uninstalled; Google Messages is the default.
+- **Turn on RCS:** step 1 follows the button (`GoogleMessages.openLabel`): "Get Google Messages" when Google Messages can't be opened. Checked on the emulator with it disabled, and back to "Open Messages" on resume once enabled.
+- **Onboarding step 2's note is on** (`SHOW_TRANSLATION_NOTE`, string `onboarding_translation_note`): "Your texts are translated · Privacy policy" under Continue. Owner's rule: onboarding copy never mentions AI. The compliance docs quote it, and note it no longer says AI.

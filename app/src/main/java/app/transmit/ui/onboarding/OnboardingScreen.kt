@@ -270,10 +270,11 @@ private fun LanguageCard(label: String, flag: String, name: String, prominent: B
 }
 
 /**
- * Shows the one-line AI note ("Your texts are translated by AI · Privacy policy") under Continue on "Make Transmit
- * your texting app". Off until the owner decides (docs/product/sms-mode.md, Play compliance drafts).
+ * Shows the one-line note "Your texts are translated · Privacy policy" under Continue on "Make Transmit your texting
+ * app": tapping Continue is agreeing to it (docs/launch/sms-permissions-declaration.md). On since 2026-12-05. The
+ * owner's rule: onboarding's copy never mentions AI; the privacy policy says how translation works.
  */
-private const val SHOW_AI_NOTE = false
+private const val SHOW_TRANSLATION_NOTE = true
 
 /**
  * "Make Transmit your texting app": Continue asks Android to make Transmit the default SMS app ([onContinue]); once it
@@ -303,8 +304,8 @@ private fun ColumnScope.TextingAppStep(
     Button(onClick = onContinue, modifier = Modifier.fillMaxWidth().height(64.dp), shape = RoundedCornerShape(20.dp)) {
         Text(stringResource(R.string.onboarding_continue), style = MaterialTheme.typography.titleMedium)
     }
-    // The AI note's place: one line under Continue, the privacy policy linked at its end.
-    if (SHOW_AI_NOTE) PrivacyNote(stringResource(R.string.onboarding_ai_note), Modifier.fillMaxWidth().padding(top = 12.dp))
+    // One line under Continue, the privacy policy linked at its end.
+    if (SHOW_TRANSLATION_NOTE) PrivacyNote(stringResource(R.string.onboarding_translation_note), Modifier.fillMaxWidth().padding(top = 12.dp))
     Spacer(Modifier.height(8.dp))
     TextButton(onClick = onRcs, modifier = Modifier.align(Alignment.CenterHorizontally)) {
         Text(stringResource(R.string.onboarding_sms_rcs_instead))

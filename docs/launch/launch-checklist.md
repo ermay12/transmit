@@ -224,7 +224,7 @@ Do the steps in this order. Until step 10, nothing reaches Play.
    - the role dialog lists Transmit; sending, receiving, MMS and quick replies work;
    - role loss stops all SMS reads, writes, sends and notifications;
    - emergency numbers are never held back.
-2. [ ] **(code; you decide)** Show the AI note and the Privacy policy link under Continue on "Make Transmit your texting app" (and on the Pair step). Since 1.0.8 it shows only if the free week fails. Recommended: SMS text going to an AI is what the User Data policy's prominent disclosure is for.
+2. [x] **(code)** Under Continue on "Make Transmit your texting app": "Your texts are translated · Privacy policy" (2026-12-05). No mention of AI in onboarding copy (owner's rule); the privacy policy has the details. Not on the Pair step.
 3. [ ] **(you)** Approve the drafts: the onboarding copy (`docs/product/copy-review.md`), the privacy policy and terms changes, the listing description and release notes, the App access text, and the declaration answers. If a heading changed in the build, update the App access text and the review instructions to match.
 4. [ ] **(you + me)** Record the demo video on the emulator from the script. You check it, then upload it to YouTube as **Unlisted** and open the link signed out.
 5. [ ] **(you)** Fill the review key into the 1.1.0 App access text and keep it outside the repo (for example `~/.config/transmit/app-access-text-1.1.0.txt`). Check the `transmit-review` key still has credit.

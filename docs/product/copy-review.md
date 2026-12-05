@@ -1,6 +1,6 @@
 **Approved by the developer on 2026-11-19: all copy in this file, as it stands at 1.0.0-beta6 (3e29e19).** Copy changed after that needs a new review.
 
-**Not yet reviewed (SMS mode, 1.1.0, 2026-12-05, branch `sms-mode`):** the new first run, the SMS inbox's banner, Turn on RCS and Connect Google Messages. Draft copy from `docs/product/sms-mode.md`. Connect Google Messages reuses the approved pairing-step lines (`onboarding_pair_sign_in`, `onboarding_pair_emoji`, `onboarding_pair_return`, `onboarding_pair_connect`), and Turn on RCS reuses `onboarding_pair_return` and `action_not_now`; only the strings below are new. Step 2's AI note (`onboarding_ai_note`) is built but hidden until the owner decides (`SHOW_AI_NOTE` in `OnboardingScreen.kt`).
+**Not yet reviewed (SMS mode, 1.1.0, 2026-12-05, branch `sms-mode`):** the new first run, the SMS inbox's banner, Turn on RCS and Connect Google Messages. Draft copy from `docs/product/sms-mode.md`. Connect Google Messages reuses the approved pairing-step lines (`onboarding_pair_sign_in`, `onboarding_pair_emoji`, `onboarding_pair_return`, `onboarding_pair_connect`), and Turn on RCS reuses `onboarding_pair_return` and `action_not_now`; only the strings below are new. Step 2's note under Continue (`onboarding_translation_note`, then the Privacy policy link) shows since 2026-12-05 (`SHOW_TRANSLATION_NOTE` in `OnboardingScreen.kt`). Owner's rule: no onboarding copy mentions AI.
 
 | Screen | String resource | English text |
 | --- | --- | --- |
@@ -8,7 +8,7 @@
 | Onboarding step 2: texting app (%1$s is the practice language in English, e.g. "Spanish") | `onboarding_sms_body` | See your texts in %1$s right away. |
 | Onboarding step 2: texting app (opens Android's default-SMS-app dialog) | `onboarding_continue` | Continue |
 | Onboarding step 2: texting app (leads to the pairing step) | `onboarding_sms_rcs_instead` | Use RCS with Google Messages instead |
-| Onboarding step 2: texting app, under Continue (hidden for now; the privacy policy link follows) | `onboarding_ai_note` | Your texts are translated by AI · |
+| Onboarding step 2: texting app, under Continue (the privacy policy link follows: "Your texts are translated · Privacy policy"; never mention AI) | `onboarding_translation_note` | Your texts are translated · |
 | Onboarding step 2: texting app, while the free week starts | `onboarding_setting_up` | Turning on translation… |
 | SMS inbox banner (tappable, one sentence; may wrap to two lines, owner OK 2026-12-05) | `rcs_banner` | You will miss RCS texts until you enable them |
 | Settings in SMS mode (replaces the Google Messages row) | `rcs_title` | Turn on RCS |
