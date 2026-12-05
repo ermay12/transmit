@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Telephony
-import android.telephony.SmsMessage
 import android.util.Log
 import app.transmit.messaging.AttachmentTooLargeException
 import app.transmit.messaging.Message
@@ -29,8 +28,8 @@ import kotlin.random.Random
 /**
  * Sends SMS and MMS from the phone's own SIM: one SMS (in parts when long), one MMS for pictures and groups, and an SMS
  * to each person where the carrier has no group MMS. Each message is in the store (outbox) before it goes, so it shows
- * at once; [SmsStatusReceiver] and [MmsStatusReceiver] move it to sent, delivered or failed. Nothing here is gated by
- * the plan or translation, and a text to an emergency number always goes as SMS ([SendPlan]).
+ * at once; [SmsStatusReceiver] and [MmsStatusReceiver] move it to sent or failed (no delivery reports are asked for).
+ * Nothing here is gated by the plan or translation, and a text to an emergency number always goes as SMS ([SendPlan]).
  */
 internal class SmsSender(
     private val context: Context,
@@ -40,7 +39,6 @@ internal class SmsSender(
     private val encoder: MediaEncoder,
     private val active: () -> Boolean,
     private val isEmergency: (String) -> Boolean,
-    private val deliveryReports: suspend () -> Boolean,
     private val copyTranslations: suspend (from: String, to: String) -> Unit,
     private val onFailed: suspend (threadId: Long) -> Unit,
 ) : Outbox {
@@ -136,15 +134,10 @@ internal class SmsSender(
         try {
             val sms = sims.smsManager(subId)
             val parts = sms.divideMessage(body)
-            val wantDelivery = deliveryReports()
-            val sent = ArrayList<PendingIntent>()
-            val delivered = if (wantDelivery) ArrayList<PendingIntent>() else null
-            parts.indices.forEach { i ->
-                sent += smsStatusIntent(SmsStatusReceiver.ACTION_SENT, uri, threadId, i, parts.size)
-                delivered?.add(smsStatusIntent(SmsStatusReceiver.ACTION_DELIVERED, uri, threadId, i, parts.size))
-            }
-            if (parts.size <= 1) sms.sendTextMessage(address, null, body, sent.first(), delivered?.first())
-            else sms.sendMultipartTextMessage(address, null, parts, sent, delivered)
+            // No delivery reports (owner's call, 2026-12-05): sent is as far as Transmit follows an SMS.
+            val sent = ArrayList(parts.indices.map { i -> smsStatusIntent(SmsStatusReceiver.ACTION_SENT, uri, threadId, i, parts.size) })
+            if (parts.size <= 1) sms.sendTextMessage(address, null, body, sent.first(), null)
+            else sms.sendMultipartTextMessage(address, null, parts, sent, null)
         } catch (e: Exception) {
             Log.e(TAG, "SMS didn't go", e)
             markSmsFailed(uri, error = 1)
@@ -192,21 +185,6 @@ internal class SmsSender(
             Log.w(TAG, "SMS part $part of $count failed: $error")
             markSmsFailed(uri, error)
             onFailed(threadId)
-        }
-    }
-
-    /** A status report for part [part] of [count] of the SMS at [uri]. */
-    suspend fun onSmsDelivered(uri: Uri, part: Int, count: Int, pdu: ByteArray, format: String?) = withContext(Dispatchers.IO) {
-        if (!active()) return@withContext
-        val status = runCatching { SmsMessage.createFromPdu(pdu, format)?.status }.getOrNull() ?: return@withContext
-        val mapped = when {
-            status == 0 -> SmsMapping.SMS_STATUS_COMPLETE
-            status >= 0x40 -> SmsMapping.SMS_STATUS_FAILED
-            else -> SmsMapping.SMS_STATUS_PENDING
-        }
-        // Delivered once the last part is; any part's failure counts.
-        if (mapped != SmsMapping.SMS_STATUS_COMPLETE || part == count - 1) {
-            runCatching { resolver.update(uri, ContentValues().apply { put(Telephony.Sms.STATUS, mapped) }, null, null) }
         }
     }
 

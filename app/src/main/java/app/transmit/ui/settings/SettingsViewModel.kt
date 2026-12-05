@@ -200,7 +200,6 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     fun setContextMessages(n: Int) = launch { c.settings.setContextMessages(n) }
     fun setTranslateOutgoing(v: Boolean) = launch { c.settings.setTranslateOutgoing(v) }
     fun setNotificationContent(v: NotificationContent) = launch { c.settings.setNotificationContent(v) }
-    fun setDeliveryReports(v: Boolean) = launch { c.settings.setDeliveryReports(v) }
     fun setScriptDisplay(r: Romanization, v: ScriptDisplay) = launch { c.settings.setScriptDisplay(r, v) }
     fun setOnboarded() = launch { c.settings.setOnboarded(true) }
     /** Opened from Settings: Home needn't offer it too. */

@@ -63,7 +63,7 @@ class MmsWapPushReceiver : BroadcastReceiver() {
     }
 }
 
-/** The results of sending an SMS: sent (per part), and delivered where delivery reports are on. */
+/** The results of sending an SMS: sent or failed, per part. Delivery reports aren't asked for. */
 class SmsStatusReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val uri = intent.data?.buildUpon()?.fragment(null)?.build() ?: return
@@ -78,14 +78,12 @@ class SmsStatusReceiver : BroadcastReceiver() {
                     uri, threadId, part, count, ok = result == Activity.RESULT_OK,
                     error = intent.getIntExtra("errorCode", 0).takeIf { it != 0 } ?: result,
                 )
-                ACTION_DELIVERED -> intent.getByteArrayExtra("pdu")?.let { sender.onSmsDelivered(uri, part, count, it, intent.getStringExtra("format")) }
             }
         }
     }
 
     companion object {
         const val ACTION_SENT = "app.transmit.sms.SMS_SENT"
-        const val ACTION_DELIVERED = "app.transmit.sms.SMS_DELIVERED"
         const val EXTRA_PART = "part"
         const val EXTRA_COUNT = "count"
         const val EXTRA_THREAD = "thread"

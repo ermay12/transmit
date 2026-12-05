@@ -146,15 +146,14 @@ class SmsTransport private constructor(
 
         /**
          * [events] alerts and translates; [enterSmsMode] makes sure the app is in SMS mode before an arrival is
-         * announced (the role may have come a moment ago) and says whether it is; [deliveryReports] is the user's
-         * setting; [copyTranslations] keeps a failed MMS's translation for its fresh copy.
+         * announced (the role may have come a moment ago) and says whether it is; [copyTranslations] keeps a
+         * failed MMS's translation for its fresh copy.
          */
         fun create(
             context: Context,
             events: TransportEvents,
             scope: CoroutineScope,
             enterSmsMode: suspend () -> Boolean,
-            deliveryReports: suspend () -> Boolean,
             copyTranslations: suspend (from: String, to: String) -> Unit,
         ): SmsTransport {
             val active = { active(context) }
@@ -165,7 +164,6 @@ class SmsTransport private constructor(
             val sender = SmsSender(
                 context, inbox, sims, store, MediaEncoder(context), active,
                 isEmergency = { EmergencyNumbers.isEmergency(context, it) },
-                deliveryReports = deliveryReports,
                 copyTranslations = copyTranslations,
                 onFailed = { threadId -> if (active()) events.sendFailed(threadId) },
             )

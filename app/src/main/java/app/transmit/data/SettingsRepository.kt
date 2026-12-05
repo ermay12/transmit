@@ -52,7 +52,6 @@ data class AppSettings(
     val contextMessages: Int = 8,
     val translateOutgoing: Boolean = true,
     val notificationContent: NotificationContent = NotificationContent.TRANSLATED,
-    val deliveryReports: Boolean = false,
     val priceOverrides: Map<String, Price> = emptyMap(),
     /** Per romanization; [ScriptDisplay.BOTH] when unset. */
     val scriptDisplays: Map<Romanization, ScriptDisplay> = emptyMap(),
@@ -123,7 +122,6 @@ class SettingsRepository(private val context: Context) {
         val contextMessages = intPreferencesKey("context_messages")
         val translateOutgoing = booleanPreferencesKey("translate_outgoing")
         val notificationContent = stringPreferencesKey("notification_content")
-        val deliveryReports = booleanPreferencesKey("delivery_reports")
         val prices = stringPreferencesKey("price_overrides")
         val recentLangs = stringPreferencesKey("recent_langs")
         fun scriptDisplay(r: Romanization) = stringPreferencesKey("script_display_${r.name}")
@@ -177,7 +175,6 @@ class SettingsRepository(private val context: Context) {
             contextMessages = p[K.contextMessages] ?: defaults.contextMessages,
             translateOutgoing = p[K.translateOutgoing] ?: defaults.translateOutgoing,
             notificationContent = p[K.notificationContent]?.let { runCatching { NotificationContent.valueOf(it) }.getOrNull() } ?: defaults.notificationContent,
-            deliveryReports = p[K.deliveryReports] ?: defaults.deliveryReports,
             priceOverrides = p[K.prices]?.let(::decodePrices).orEmpty(),
             scriptDisplays = Romanization.entries.mapNotNull { r ->
                 p[K.scriptDisplay(r)]?.let { v -> runCatching { r to ScriptDisplay.valueOf(v) }.getOrNull() }
@@ -230,7 +227,6 @@ class SettingsRepository(private val context: Context) {
     suspend fun setContextMessages(n: Int) = edit { it[K.contextMessages] = n }
     suspend fun setTranslateOutgoing(v: Boolean) = edit { it[K.translateOutgoing] = v }
     suspend fun setNotificationContent(v: NotificationContent) = edit { it[K.notificationContent] = v.name }
-    suspend fun setDeliveryReports(v: Boolean) = edit { it[K.deliveryReports] = v }
     suspend fun setScriptDisplay(r: Romanization, v: ScriptDisplay) = edit { it[K.scriptDisplay(r)] = v.name }
     suspend fun setMessageAlerted() = edit { it[K.messageAlerted] = true }
     suspend fun setDoubleAlertsTipSeen() = edit { it[K.doubleAlertsTipSeen] = true }

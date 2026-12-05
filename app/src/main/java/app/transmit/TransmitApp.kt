@@ -186,7 +186,6 @@ class AppContainer(val context: Context) {
         SmsTransport.create(
             context, events, scope,
             enterSmsMode = ::enterSmsMode,
-            deliveryReports = { settings.current().deliveryReports },
             copyTranslations = { from, to -> dao.copyTranslations(from, to) },
         )
     }
