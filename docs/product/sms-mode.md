@@ -18,8 +18,9 @@ Agreed with the owner on 2026-12-04. Branch `sms-mode`. One release; other Play 
 **Mode rules, in order:**
 1. Transmit holds the SMS role → SMS mode.
 2. Else a Google Messages session is paired → RCS mode.
-3. Else the stored mode was SMS (the user gave the role away) → show **Connect Google Messages** (see "Switching to RCS" below).
-4. Else → onboarding.
+3. Else the stored mode is SMS (the user gave the role away) → show **Connect Google Messages** (see "Switching to RCS" below).
+4. Else the stored mode is RCS, though no longer paired (logged out, unpaired, or the session ended) → stay in RCS mode: today's inbox with its Pair banner, exactly as before SMS mode existed. Existing users are unaffected; they never see onboarding or Connect Google Messages.
+5. Else (nothing stored: a new install, or one that never got past pairing) → onboarding.
 
 Persist the mode (`NONE` / `SMS` / `RCS`). The UI switches at runtime without a restart, no stale view models, and the GM foreground service and boot receiver run only in RCS mode.
 
@@ -153,7 +154,7 @@ Done, with no visible change in RCS mode or the demo (commits `e411f5a`..`d5c8be
 - **SMS slot**: `sms/SmsTransport.kt` is a documented stub. `AppContainer.live`'s `makeSms` builds it lazily. Replace the stub with `SmsInbox`/`SmsSender` bundled like `GmTransport`, and pass `events`.
 
 Gotchas for the next agents:
-- **Rules:** a stored RCS mode without a pairing stays RCS (the inbox offers pairing, as today), so existing users are unaffected. Rule 4, "else onboarding", applies only to NONE.
+- **Rules:** a stored RCS mode without a pairing stays RCS (the inbox offers pairing, as today), so existing users are unaffected. "Else onboarding" (now rule 5; rule 4 spells out the RCS case) applies only to NONE.
 - **Routing:** MainActivity's start route still uses `settings.onboarded`. The new first run should route on `container.modes.state`. CONNECT_GOOGLE_MESSAGES falls back to the RCS inbox with its Pair banner for now. Granting the role switches the workspace mid-onboarding, so onboarding has to handle that.
 - **Analytics:** no `sms_role_*` events fire yet. `ModeResolver` only decides.
 - **Settings in SMS mode:** after `disconnect()`, `BridgeState` reads Connecting (there's no idle state), so Settings' Google Messages row would say "Connecting…": hide it. Pairing there would connect GM while the role keeps SMS mode: don't offer it.
@@ -188,3 +189,8 @@ Docs only, nothing deployed or sent to Play: `docs/launch/sms-permissions-declar
 - Tests: `TranslationSchedulerTest`, `AutoTranslateSelectionTest` (window rules), `PreviewsOnScreenTest`. They need `runCurrent()`, not `advanceUntilIdle()`, because the scheduler runs in `backgroundScope`.
 
 **Needs a device check:** no flicker when opening or returning to a chat; previews fill in while scrolling the inbox; in GM mode, no per-preview thread fetches (bridge logs); demo chats translate in the background; notifications still get their translation while a long chat is translating.
+
+### Releasing 1.1.0, 2026-12-04 (owner decision)
+
+- Uploading 1.1.0 to **any** Play track (internal, closed or production) puts it under the SMS permissions review, and Play publishes nothing else for the app until that review passes. So everything before submission is tested on sideloaded builds only (the emulator, or a phone with the owner's OK): no internal-track testing of 1.1.0. Ship any pending 1.0.x fix before 1.1.0 is uploaded (during the review, the only way out is a build without the SMS permissions: `launch-checklist.md` §12, step 14).
+- Mode rule 4 is explicit now: a stored RCS mode without a pairing stays RCS with today's Pair banner (`ModeRules.resolve` already does this).
