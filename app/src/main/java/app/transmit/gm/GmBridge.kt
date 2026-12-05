@@ -192,6 +192,22 @@ class GmBridge(
         }
     }
 
+    /**
+     * Closes the connection but keeps the pairing, for SMS mode, where Google Messages isn't the inbox and nothing from
+     * it may notify. [start] connects again. A pairing under way is left alone.
+     */
+    fun disconnect() {
+        scope.launch {
+            lifecycle.withLock {
+                if (_state.value is BridgeState.Pairing) return@withLock
+                val c = client ?: return@withLock
+                client = null
+                c.close()
+                _state.value = if (isPaired) BridgeState.Connecting else BridgeState.Unpaired
+            }
+        }
+    }
+
     private suspend fun connect(auth: GmAuth) {
         _state.value = BridgeState.Connecting
         missedAfter = newestCachedMs()

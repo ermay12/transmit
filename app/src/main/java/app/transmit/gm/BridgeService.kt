@@ -11,6 +11,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import app.transmit.app
 import app.transmit.notify.Notifier
+import app.transmit.transport.AppMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,7 +21,8 @@ import kotlinx.coroutines.launch
 /**
  * Keeps the process, and so the connection to Google Messages, alive while Transmit is paired, and while pairing: the
  * phone's answer comes while the user is in Google Messages confirming, and Android cuts the network of an app in the
- * background within seconds unless it runs a foreground service.
+ * background within seconds unless it runs a foreground service. Never in SMS mode, where Google Messages isn't the
+ * inbox: it stops when SMS mode starts.
  */
 class BridgeService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -33,7 +35,11 @@ class BridgeService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING,
         )
         scope.launch {
+            container.modes.state.collect { if (it == AppMode.SMS) stopSelf() }
+        }
+        scope.launch {
             container.bridge.state.collect { state ->
+                if (container.modes.state.value == AppMode.SMS) return@collect
                 val text = when (state) {
                     is BridgeState.Connected -> when {
                         state.trouble != null -> state.trouble
@@ -57,12 +63,18 @@ class BridgeService : Service() {
                 runCatching { NotificationManagerCompat.from(this@BridgeService).notify(Notifier.CONNECTION_ID, container.notifier.connectionNotification(text)) }
             }
         }
-        container.bridge.start()
+        startBridge()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        app.container.bridge.start()
+        startBridge()
         return START_STICKY
+    }
+
+    /** Restarted by Android after the process went, the mode may be SMS by now: then the bridge stays closed. */
+    private fun startBridge() {
+        val container = app.container
+        if (container.modes.state.value != AppMode.SMS) container.bridge.start()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -73,8 +85,12 @@ class BridgeService : Service() {
     }
 
     companion object {
-        /** Starts the service if paired or pairing. Android refuses from the background; the next app open retries. */
+        /**
+         * Starts the service if paired or pairing, outside SMS mode. Android refuses from the background; the next app
+         * open retries.
+         */
         fun start(context: Context) {
+            if (context.app.container.modes.state.value == AppMode.SMS) return
             val bridge = context.app.container.bridge
             val pairing = (bridge.state.value as? BridgeState.Pairing)?.takeIf { it.error == null }
             if (!bridge.isPaired && pairing == null) return

@@ -232,10 +232,21 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
         return
     }
+    // The new first run routes by the mode instead (c.modes.state: ONBOARDING, CONNECT_GOOGLE_MESSAGES).
     val start = remember { if (loaded.onboarded) Routes.HOME else Routes.ONBOARDING }
     val nav = rememberNavController()
     // The user's own messages, through the transport in use.
     val live by c.live.workspace.collectAsStateWithLifecycle()
+    // The transport changed under the open screens (SMS mode started or ended): their view models hold the other
+    // transport's workspace and conversations, so the app starts again from the inbox. Onboarding (and the demo, which
+    // is entered from it) looks after itself.
+    var shownLive by remember { mutableStateOf(live) }
+    LaunchedEffect(live) {
+        if (live === shownLive) return@LaunchedEffect
+        shownLive = live
+        val pastOnboarding = runCatching { nav.getBackStackEntry(Routes.HOME) }.isSuccess
+        if (pastOnboarding) nav.navigate(Routes.HOME) { popUpTo(nav.graph.id) { inclusive = true } }
+    }
     var pendingShare by rememberSaveable(stateSaver = PendingShareSaver) { mutableStateOf<PendingShare?>(null) }
 
     /** Opens [threadId] with [share] in the compose box. */

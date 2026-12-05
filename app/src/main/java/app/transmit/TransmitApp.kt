@@ -50,6 +50,7 @@ import app.transmit.gm.GmSender
 import app.transmit.gm.GmTransport
 import app.transmit.messaging.NewReaction
 import app.transmit.messaging.TransportEvents
+import app.transmit.sms.SmsTransport
 import app.transmit.transport.LiveWorkspace
 import app.transmit.transport.ModeResolver
 import app.transmit.transport.PrefsModeStore
@@ -60,6 +61,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -156,8 +158,16 @@ class AppContainer(val context: Context) {
     /** Play Integrity for the trial; warmed when a screen that can start it opens. */
     val trialCheck = accessServices.attestation
     val ai = AiService(settings, secrets, accessServices.managedAi)
-    /** The user's own messages, as the inbox, chats, notifications and share targets work on them. */
-    val live = LiveWorkspace(Workspace.live(this, gm))
+    /**
+     * The user's own messages, as the inbox, chats, notifications and share targets work on them: Google Messages', or
+     * in SMS mode the phone's own SMS/MMS. Read `live.current` when it's needed; it changes with the mode.
+     */
+    val live = LiveWorkspace(
+        modes.state, rcs = Workspace.live(this, gm),
+        // SMS mode's slot: SmsTransport is a stub until SMS mode is built (docs/product/sms-mode.md).
+        makeSms = { Workspace.live(this, SmsTransport(context, events)) },
+        scope = scope,
+    )
     /** Recent conversations in the system share sheet and launcher, and behind notifications. */
     val shortcuts = ConversationShortcuts(context, live, contacts, dao)
     val notifier: Notifier = Notifier(context, live, contacts, dao, settings, shortcuts)
@@ -183,6 +193,13 @@ class AppContainer(val context: Context) {
         scope.launch { modes.migrate() }
         // Pairing, unpairing or a pairing that ended can change the mode.
         scope.launch { bridge.state.collect { modes.refresh() } }
+        // The transport changed: the other one's notifications go, and Google Messages connects only outside SMS mode.
+        scope.launch {
+            live.workspace.drop(1).collect { w ->
+                notifier.transportChanged()
+                if (w.transport === gm) BridgeService.start(context) else bridge.disconnect()
+            }
+        }
         // Back online after an outage, reconnect now rather than when the retry's wait runs out.
         context.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {

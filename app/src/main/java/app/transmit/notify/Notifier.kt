@@ -380,6 +380,15 @@ class Notifier(
         updateSummary()
     }
 
+    /**
+     * The transport changed (SMS mode started or ended): every conversation notification belongs to the other one's
+     * conversations, so they all go.
+     */
+    fun transportChanged() {
+        seed()
+        for (shown in state.showing()) cancel(shown.threadId)
+    }
+
     private fun remove(threadId: Long) {
         state.gone(threadId)
         nm.cancel(notificationId(threadId))
