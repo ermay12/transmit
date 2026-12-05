@@ -1,0 +1,133 @@
+# SMS mode and the new first run (1.1.0)
+
+Agreed with the owner on 2026-12-04. Branch `sms-mode`. One release; other Play updates pause while its SMS-permission review runs.
+
+**Goal:** a new user sees their own texts translated within seconds of opening the app. Nothing else matters as much. We accept later friction (missed RCS texts, a multi-step switch to RCS) in exchange.
+
+## Two modes
+
+| | SMS mode (new default for new users) | RCS mode (today's app) |
+|---|---|---|
+| Who is the default SMS app | Transmit (`RoleManager.ROLE_SMS`) | Google Messages |
+| Data source | Android Telephony provider: `content://sms`, `content://mms` | Google Messages for Web bridge (`gm/`, `gm_*` tables) |
+| Sends | `SmsManager` SMS/MMS | GM bridge |
+| Sign-in | None | Google sign-in + emoji (QR fallback) |
+
+**Every feature must work in both modes**, and in demo mode. A feature that can't exist in SMS mode (photomoji, anything RCS-only) is hidden there, never broken.
+
+**Mode rules, in order:**
+1. Transmit holds the SMS role → SMS mode.
+2. Else a Google Messages session is paired → RCS mode.
+3. Else the stored mode was SMS (the user gave the role away) → show **Connect Google Messages** (see "Switching to RCS" below).
+4. Else → onboarding.
+
+Persist the mode (`NONE` / `SMS` / `RCS`). The UI switches at runtime without a restart, no stale view models, and the GM foreground service and boot receiver run only in RCS mode.
+
+**Existing users are unaffected.** Anyone who has paired before (an existing GM session, or onboarding finished in an earlier version) stays in RCS mode: no new screens, banners, prompts or behavior changes. Installs that never got past pairing get the new onboarding on their next open (their languages are kept).
+
+## New first run
+
+1. **Languages.** Unchanged.
+2. **Make Transmit your texting app** (draft copy, owner reviews in `copy-review.md`):
+   - Heading: "Make Transmit your texting app"
+   - One line: "See your texts in {practice language} right away."
+   - Primary button "Continue": opens the system role dialog (`createRequestRoleIntent(ROLE_SMS)`). If Android stops showing the dialog after repeated denials, open the default-apps settings instead.
+   - Secondary text button "Use RCS with Google Messages instead": the existing Pair step (Google sign-in → emoji). Back from it returns here.
+   - Warm Play Integrity on this screen, as the Pair step does today.
+   - Keep the demo long-press on the heading.
+3. **Role granted → straight to the inbox.** The free week starts silently (same as today after pairing). Only a failure shows the existing failure step. Nothing else in between: no contacts or notification prompts (the SMS role grants both automatically).
+
+**Analytics:**
+- `paired` fires when an SMS-mode user reaches the inbox, with param `mode=sms`. RCS pairing keeps `paired` with `mode=rcs`. It's a Google Ads conversion, so keep the name.
+- Add user property `mode`.
+- New events: `sms_role_requested`, `sms_role_granted`, `sms_role_denied`, `sms_role_lost`, `rcs_banner_tapped`, `rcs_setup_opened_messages`, `rcs_setup_returned`.
+
+## Inbox in SMS mode
+
+- **Banner at the top:** "You will miss RCS texts until you enable them". Tapping it opens **Turn on RCS**. Keep it simple: one line, tappable.
+- **History:** Google Messages mirrors 1:1 RCS history into `content://mms` as `ct_t=text/plain` rows (verified on a Pixel, Android 17). Show those as ordinary messages, so the inbox isn't empty. On Android 17 the role holder can read restricted (E2EE) rows.
+
+## Switching to RCS
+
+**Turn on RCS** (from the banner or Settings). Draft copy:
+- Heading "Turn on RCS"
+- Steps: "1. Open Messages" / "2. Set Messages as your default SMS app" / "3. Come back to Transmit"
+- Button "Open Messages" launches Google Messages, which asks to become the default.
+- "Not now" returns to the inbox.
+- If Google Messages isn't installed, link to its Play listing.
+
+An app can't hand the role back itself. The user does it in Google Messages or in Settings.
+
+**Resilience:** detect role loss with a manifest receiver for `Telephony.Sms.Intents.ACTION_DEFAULT_SMS_PACKAGE_CHANGED`, and check `RoleManager.isRoleHeld` on every resume and cold start. The user may switch and come back minutes or days later, or switch by accident (Google Messages nags whenever it's opened). Whenever the stored mode is SMS and the role is gone, every app open shows **Connect Google Messages**:
+- The current Pair layout: "Sign in to the Google account Google Messages uses" / "Tap the matching emoji in Google Messages" / "Come back to Transmit", with button "Connect" opening the existing Google sign-in pairing. If an old GM session is still valid, reconnect without asking.
+- Secondary: "Keep using SMS in Transmit" requests the role again (back to SMS mode).
+- No third option: without the role or a pairing there is no data source.
+
+**On pairing:**
+- The mode becomes RCS, the banner disappears, and the inbox comes from GM.
+- Per-chat settings, drafts and chat names carry over by matching participants' phone numbers (best effort). Translations are reused by text hash already.
+
+SMS mode stops cleanly when the role is lost: no provider writes, and no notifications for SMS (Google Messages owns them now).
+
+## After the free week (SMS mode)
+
+Texting keeps working with translation off: reading, sending, notifications, everything. Plans prompts and banners may appear, but they never block the inbox or a chat. RCS mode keeps today's behavior.
+
+## Translation (both modes, demo too)
+
+- **Chat:** translate **all visible messages, bottom (newest) first**, and keep going as the user scrolls back. This replaces the newest-4 rule (`backfillCount`): remove the setting, and the shimmer ("expected") follows the same visibility rule.
+- **Inbox:** translate the previews of visible chats in list order, top first, continuing as the user scrolls. In RCS mode, avoid making the phone refresh every thread just for a preview where possible.
+- **One scheduler in `TranslationManager`:**
+  - a priority queue: open chat's visible messages > inbox's visible previews > anything else
+  - dedupe by `msgKey|lang`
+  - re-prioritize when visibility changes, and drop queued (not in-flight) items when a screen leaves
+  - 2–3 concurrent workers
+- Cost is not a concern; showing value is.
+- Keep existing rules (e.g. verification codes are skipped automatically).
+
+## SMS mode: default-SMS-app duties
+
+**Start from the Nov 14–16 build** (`git show 7f94b97:app/src/main/java/app/transmit/telephony/…`, about 2.2k lines): receivers, the PDU codec, MmsStore/Downloader, Subscriptions and Sender, reshaped as `Inbox`/`Outbox`/`Link` implementations beside `gm/`.
+
+**Required:**
+- **Receiving and sending:**
+  - `SMS_DELIVER` receiver writes to the provider first, always, before any translation or UI work.
+  - `WAP_PUSH_DELIVER` + MMS download/acknowledge, via `SmsManager.downloadMultimediaMessage` / `sendMultimediaMessage` with carrier config limits.
+  - SMS send (multipart), MMS send (images), group MMS.
+  - Sent/delivered status, plus recovery of messages stuck in outbox/failed (retry UI).
+- **Intents the role requires:** `RESPOND_VIA_MESSAGE` service; `SENDTO`/`VIEW` `sms:`/`smsto:`/`mms:` intents open the right chat.
+- **Dual SIM:** `sub_id` and the SIM label.
+- **Contacts:** names and photos via PhoneLookup (the role grants contacts).
+- **Blocked numbers:** honor `BlockedNumberContract` (the platform drops blocked SMS; also hide blocked threads).
+- **Emergency:** texts to emergency numbers are never gated by the paywall, translation or anything else.
+- **Notifications:** the existing Notifier (MessagingStyle, inline reply, mark read) and reaction notifications.
+- **Reactions:** iPhone/Google tapback texts ("Loved “…”", "👍 to “…”") show as reactions; reacting sends tapback text (see `messaging/Reactions` and the old build).
+- **Everything else in parity:** inbox, chat, media viewing, new chat, share sheet, Direct Share shortcuts, delete chat, archive (Transmit-local where SMS has none), drafts, search, per-chat settings, chat names, verification-code handling.
+
+## Play and compliance
+
+**Manifest:**
+- Add SEND_SMS, RECEIVE_SMS, READ_SMS, RECEIVE_MMS, RECEIVE_WAP_PUSH and READ_PHONE_STATE (dual SIM). READ_CONTACTS and POST_NOTIFICATIONS are already there or added.
+- **No call-log permissions.**
+- Never request any SMS permission at runtime: the role grants them.
+
+**Docs to update:**
+- Permissions Declaration Form text plus a demo video (the role prompt, then translated texts).
+- Data safety ("Messages > SMS or MMS").
+- Privacy policy (the Worker).
+- Store listing (must describe the SMS function).
+- App access text (reviewers can now use the SMS path).
+- `launch-checklist.md`.
+
+## Testing
+
+**No spare phone.** Build and test on the emulator (`emulator-5554`):
+- `adb emu sms send <number> "<text>"` for incoming texts.
+- A second emulator for two-way SMS.
+- Role switching through Settings → Default apps.
+
+Agents **never** touch the physical phones. Always set `ANDROID_SERIAL=emulator-5554` or `adb -s emulator-5554` (a bare `installDebug` installs on every device). A final real-phone check of SMS mode needs the owner's explicit OK at that time, because it changes their default SMS app.
+
+## Progress
+
+Agents append short notes here: what's done, what's next, gotchas.
