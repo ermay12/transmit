@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.BlockedNumberContract
+import android.provider.ContactsContract
 import android.provider.Telephony
 import android.util.Log
 import app.transmit.messaging.Attachment
@@ -203,6 +204,15 @@ internal class SmsInbox(
         query(SIMPLE_THREADS, arrayOf(Telephony.Threads.RECIPIENT_IDS), "${Telephony.Threads._ID}=?", arrayOf(threadId.toString()), null)?.use { c ->
             if (c.moveToFirst()) addressesOf(c.getString(0)) else emptyList()
         }.orEmpty()
+
+    /** Whether [number] is one of the user's contacts (PhoneLookup; the SMS role grants contacts). Blocking. */
+    fun isContact(number: String): Boolean {
+        if (number.isBlank() || RcsAddresses.isStandIn(number)) return false
+        val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+        return runCatching {
+            resolver.query(uri, arrayOf(ContactsContract.PhoneLookup._ID), null, null, null)?.use { it.moveToFirst() } ?: false
+        }.getOrDefault(false)
+    }
 
     /** The recipients of every conversation, as [PhoneNumbers.matchKey] sets (for telling a group MMS's members apart). */
     fun threadMemberKeys(): List<Set<String>> =

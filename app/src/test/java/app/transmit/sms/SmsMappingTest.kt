@@ -3,6 +3,7 @@ package app.transmit.sms
 import app.transmit.messaging.DeliveryStatus
 import app.transmit.messaging.Message
 import app.transmit.messaging.MessageKind
+import app.transmit.messaging.PhoneNumbers
 import app.transmit.sms.SmsMapping.AddrRow
 import app.transmit.sms.SmsMapping.MmsRow
 import app.transmit.sms.SmsMapping.PartRow
@@ -208,6 +209,61 @@ class SmsMappingTest {
         val o = SmsMapping.others("+15550001111", listOf("+15559990000", "+15552223333"), emptyList(), emptySet(), existing)
         assertEquals(listOf("+15550001111", "+15552223333"), o.addresses)
         assertEquals("+15559990000", o.learned)
+    }
+
+    /** Sent to a friend with the user as BCC (or from a broadcast list): the friend isn't the user. */
+    @Test
+    fun aSingleToThatIsAContactIsNotLearned() {
+        val friend = "+15552223333"
+        val o = SmsMapping.others("+15550001111", listOf(friend), emptyList(), emptySet(), emptyList(), isContact = { PhoneNumbers.same(it, friend) })
+        assertEquals(listOf("+15550001111"), o.addresses)
+        assertNull(o.learned)
+    }
+
+    @Test
+    fun aSingleToWithItsOwn1to1ChatIsNotLearned() {
+        val existing = listOf(setOf(PhoneNumbers.matchKey("+15552223333")))
+        val o = SmsMapping.others("+15550001111", listOf("+15552223333"), emptyList(), emptySet(), existing)
+        assertNull(o.learned)
+    }
+
+    @Test
+    fun aGroupsOddOneOutThatIsAContactKeepsEveryone() {
+        val existing = listOf(setOf(PhoneNumbers.matchKey("+15550001111"), PhoneNumbers.matchKey("+15552223333")))
+        val o = SmsMapping.others(
+            "+15550001111", listOf("+15559990000", "+15552223333"), emptyList(), emptySet(), existing,
+            isContact = { PhoneNumbers.same(it, "+15559990000") },
+        )
+        assertEquals(3, o.addresses.size)
+        assertNull(o.learned)
+    }
+
+    @Test
+    fun aSimsOwnReportWinsOverALearnedNumber() {
+        // SIM 1 reports its number; SIM 2 doesn't, so its learned one stands in.
+        val reported = mapOf(1 to "+15559990000")
+        val learned = mapOf(1 to "+15552223333", 2 to "+15554445555", OwnNumbers.UNKNOWN_SIM to "+15556667777")
+        assertEquals(setOf("+15559990000", "+15554445555"), OwnNumbers.combine(reported, learned))
+        // Nothing reported: everything learned counts, the SIM-less one too.
+        assertEquals(setOf("+15552223333", "+15554445555", "+15556667777"), OwnNumbers.combine(emptyMap(), learned))
+        assertTrue(OwnNumbers.learnsFor(2, reported))
+        assertFalse(OwnNumbers.learnsFor(1, reported))
+        assertFalse(OwnNumbers.learnsFor(OwnNumbers.UNKNOWN_SIM, reported))
+        assertTrue(OwnNumbers.learnsFor(OwnNumbers.UNKNOWN_SIM, emptyMap()))
+    }
+
+    @Test
+    fun aLearnedNumberThatTurnsOutToBeSomeoneElsesIsForgotten() {
+        val learned = mapOf(1 to "+15552223333", 2 to "+15559990000")
+        val contacts = setOf(PhoneNumbers.matchKey("+15552223333"))
+        val existing = listOf(setOf(PhoneNumbers.matchKey("+15550001111")))
+        val kept = OwnNumbers.revise(learned) { OwnNumbers.learnable(it, { n -> PhoneNumbers.matchKey(n) in contacts }, existing) }
+        assertEquals(mapOf(2 to "+15559990000"), kept)
+        assertFalse(OwnNumbers.learnable("+15550001111", { false }, existing))
+        assertFalse(OwnNumbers.learnable(SimCards.INSERT_ADDRESS_TOKEN, { false }, emptyList()))
+        assertFalse(OwnNumbers.learnable(" ", { false }, emptyList()))
+        // A group the number is in says nothing either way.
+        assertTrue(OwnNumbers.learnable("+15550001111", { false }, listOf(setOf(PhoneNumbers.matchKey("+15550001111"), "x"))))
     }
 
     @Test

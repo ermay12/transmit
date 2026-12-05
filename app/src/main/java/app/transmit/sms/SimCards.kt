@@ -50,7 +50,7 @@ class SimCards(private val context: Context) {
         return runCatching { subscriptions?.activeSubscriptionInfoList.orEmpty() }.getOrDefault(emptyList())
     }
 
-    /** The SIM's name ("Mint (SIM 2)") where the phone has more than one; null otherwise. */
+    /** The SIM's name ("Carrier (SIM 2)") where the phone has more than one; null otherwise. */
     fun label(subId: Int): String? {
         val subs = active()
         if (subs.size < 2) return null
@@ -59,21 +59,54 @@ class SimCards(private val context: Context) {
 
     private val prefs by lazy { context.getSharedPreferences("sms_sims", Context.MODE_PRIVATE) }
 
-    @Volatile private var ownCache: Pair<Long, Set<String>>? = null
+    @Volatile private var reportedCache: Pair<Long, Map<Int, String>>? = null
 
-    /** The user's own numbers: what the SIMs report, and numbers learned from MMS ([learnOwnNumber]). */
-    fun ownNumbers(): Set<String> {
-        ownCache?.let { (at, numbers) -> if (System.currentTimeMillis() - at < 60_000) return numbers }
-        val numbers = reportedNumbers() + prefs.getStringSet(KEY_LEARNED, emptySet()).orEmpty()
-        ownCache = System.currentTimeMillis() to numbers
+    /** Each SIM's number as it reports it, read again after a minute. */
+    private fun reported(): Map<Int, String> {
+        reportedCache?.let { (at, numbers) -> if (System.currentTimeMillis() - at < 60_000) return numbers }
+        val numbers = reportedNumbers()
+        reportedCache = System.currentTimeMillis() to numbers
         return numbers
     }
 
-    /** Remembers [number] as the user's own: the sole "To" of a one-to-one MMS, or the odd one out of a group's. */
-    fun learnOwnNumber(number: String) {
-        if (number.isBlank() || number == INSERT_ADDRESS_TOKEN || ownNumbers().any { PhoneNumbers.same(it, number) }) return
-        prefs.edit().putStringSet(KEY_LEARNED, prefs.getStringSet(KEY_LEARNED, emptySet()).orEmpty() + number).apply()
-        ownCache = null
+    /**
+     * The user's own numbers: what the SIMs report, and for a SIM that reports none, the number learned from MMS
+     * ([learnOwnNumber], [OwnNumbers.combine]).
+     */
+    fun ownNumbers(): Set<String> = OwnNumbers.combine(reported(), learnedNumbers())
+
+    /** Numbers learned from MMS, by SIM ([OwnNumbers.UNKNOWN_SIM] when the MMS didn't say). */
+    fun learnedNumbers(): Map<Int, String> = synchronized(this) {
+        prefs.all.mapNotNull { (k, v) ->
+            val sim = k.removePrefix(KEY_LEARNED_SIM).takeIf { k.startsWith(KEY_LEARNED_SIM) }?.toIntOrNull() ?: return@mapNotNull null
+            (v as? String)?.let { sim to it }
+        }.toMap()
+    }
+
+    /**
+     * Remembers [number] as the user's own on SIM [subId]: the sole "To" of a one-to-one MMS, or the odd one out of a
+     * group's. It replaces what was learned for that SIM before. Not for a SIM that reports its own number.
+     */
+    fun learnOwnNumber(number: String, subId: Int) {
+        if (number.isBlank() || number == INSERT_ADDRESS_TOKEN) return
+        val sim = if (subId >= 0) subId else OwnNumbers.UNKNOWN_SIM
+        if (!OwnNumbers.learnsFor(sim, reported())) return
+        synchronized(this) {
+            if (prefs.getString(KEY_LEARNED_SIM + sim, null)?.let { PhoneNumbers.same(it, number) } == true) return
+            prefs.edit().remove(KEY_LEARNED_OLD).putString(KEY_LEARNED_SIM + sim, number).apply()
+        }
+        Log.i(TAG, "Own number learned from MMS") // never the number
+    }
+
+    /** Drops the learned numbers that turned out to be someone else's ([OwnNumbers.revise]). */
+    fun reviseLearned(stillMine: (String) -> Boolean) {
+        synchronized(this) {
+            val learned = learnedNumbers()
+            val kept = OwnNumbers.revise(learned, stillMine)
+            if (kept.size == learned.size) return
+            prefs.edit().apply { (learned.keys - kept.keys).forEach { remove(KEY_LEARNED_SIM + it) } }.apply()
+        }
+        Log.i(TAG, "A learned own number was someone else's; forgotten") // never the number
     }
 
     /**
@@ -87,16 +120,17 @@ class SimCards(private val context: Context) {
      */
     @Suppress("DEPRECATION")
     @SuppressLint("MissingPermission", "HardwareIds")
-    private fun reportedNumbers(): Set<String> {
+    private fun reportedNumbers(): Map<Int, String> {
         val telephony = context.getSystemService(TelephonyManager::class.java)
         val subs = active()
         val ids = subs.map { it.subscriptionId }.ifEmpty { listOf(SubscriptionManager.getDefaultSubscriptionId()) }
         val sources = ArrayList<String>()
         val numbers = ids.mapNotNull { id ->
-            runCatching { telephony?.let { t -> (if (id >= 0) t.createForSubscriptionId(id) else t).line1Number } }
+            val number = runCatching { telephony?.let { t -> (if (id >= 0) t.createForSubscriptionId(id) else t).line1Number } }
                 .getOrNull()?.takeIf { it.isNotBlank() }?.also { sources += "line1" }
                 ?: subs.firstOrNull { it.subscriptionId == id }?.number?.takeIf { it.isNotBlank() }?.also { sources += "subscription" }
-        }.toSet()
+            number?.let { (if (id >= 0) id else OwnNumbers.UNKNOWN_SIM) to it }
+        }.toMap()
         // Which source answered, never the number.
         Log.i(TAG, "Own numbers: ${numbers.size} of ${ids.size} SIMs (${sources.joinToString().ifEmpty { "none" }})")
         return numbers
@@ -125,7 +159,9 @@ class SimCards(private val context: Context) {
     companion object {
         const val INSERT_ADDRESS_TOKEN = "insert-address-token"
         private const val TAG = "SimCards"
-        private const val KEY_LEARNED = "learned_own_numbers"
+        /** Before 1.1.0 shipped, learned numbers were one set for all SIMs, kept forever. */
+        private const val KEY_LEARNED_OLD = "learned_own_numbers"
+        private const val KEY_LEARNED_SIM = "learned_own_number_sim_"
         /** When the carrier says nothing: a size every carrier takes. */
         private const val DEFAULT_MAX_BYTES = 300 * 1024
         private const val MIN_MAX_BYTES = 100 * 1024

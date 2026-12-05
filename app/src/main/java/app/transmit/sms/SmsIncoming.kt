@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.Telephony
 import android.telephony.SmsMessage
 import android.util.Log
+import app.transmit.messaging.PhoneNumbers
 import app.transmit.sms.pdu.MmsMessageType
 import app.transmit.sms.pdu.MmsValues
 import app.transmit.sms.pdu.PduParser
@@ -62,6 +63,8 @@ internal class SmsIncoming(
         val uri = runCatching { resolver.insert(Telephony.Sms.Inbox.CONTENT_URI, values) }
             .onFailure { Log.e(TAG, "Couldn't store an incoming SMS", it) }.getOrNull() ?: return null
         val id = ContentUris.parseId(uri)
+        // Whoever texts isn't the user: a number learned as theirs that sends is someone else's.
+        runCatching { sims.reviseLearned { !PhoneNumbers.same(it, address) } }
         val thread = threadId ?: inbox.query(uri, arrayOf(Telephony.Sms.THREAD_ID), null, null, null)?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
             ?: return null
         return Stored(thread, SmsMapping.smsKey(id, now))
@@ -115,9 +118,13 @@ internal class SmsIncoming(
             MmsDownloads.scheduleRetry(context, rowId, attempt)
             return
         }
-        val own = sims.ownNumbers()
-        val others = SmsMapping.others(pdu.from, pdu.to, pdu.cc, own, inbox.threadMemberKeys())
-        others.learned?.let(sims::learnOwnNumber)
+        val existing = inbox.threadMemberKeys()
+        val isContact = inbox::isContact
+        // A number learned as the user's that turned out to be someone else's goes: a contact now, the person of a
+        // 1:1 conversation, or this MMS's sender.
+        sims.reviseLearned { n -> OwnNumbers.learnable(n, isContact, existing) && pdu.from?.let { PhoneNumbers.same(it, n) } != true }
+        val others = SmsMapping.others(pdu.from, pdu.to, pdu.cc, sims.ownNumbers(), existing, isContact)
+        others.learned?.let { sims.learnOwnNumber(it, subId) }
         val threadId = others.addresses.takeIf { it.isNotEmpty() }?.let { runCatching { inbox.threadIdOf(it) }.getOrNull() }
             ?: mmsStore.threadIdOf(notificationUri)
         // Read before the notification row goes.

@@ -261,22 +261,34 @@ internal object SmsMapping {
      * numbers. When none of them is among the recipients of a group MMS, the one recipient whose removal gives a
      * conversation the phone already has ([existing], each a set of [PhoneNumbers.matchKey]s) is taken as the user's, and
      * returned as [Others.learned]; a one-to-one MMS's sole recipient is the user.
+     *
+     * Only a number that could be the user's is taken ([OwnNumbers.learnable]): never a contact ([isContact]) or the one
+     * other person of a 1:1 conversation. A single "To" that is someone else's is a message the user got as BCC or from
+     * a broadcast list: it goes to the sender's conversation, and that friend is never dropped from a group later.
      */
-    fun others(from: String?, to: List<String>, cc: List<String>, own: Set<String>, existing: List<Set<String>>): Others {
+    fun others(
+        from: String?,
+        to: List<String>,
+        cc: List<String>,
+        own: Set<String>,
+        existing: List<Set<String>>,
+        isContact: (String) -> Boolean = { false },
+    ): Others {
         fun mine(a: String) = own.any { PhoneNumbers.same(it, a) }
+        fun couldBeMine(a: String) = OwnNumbers.learnable(a, isContact, existing)
         val all = (listOfNotNull(from) + to + cc).filter { usable(it) }.distinctBy(PhoneNumbers::matchKey)
         val recipients = (to + cc).filter { usable(it) }.distinctBy(PhoneNumbers::matchKey)
         if (recipients.any(::mine)) return Others(all.filterNot(::mine), learned = null)
-        // One-to-one: the only recipient is the user.
+        // One-to-one: the only recipient is the user, unless it's plainly someone else.
         if (from != null && recipients.size == 1 && !PhoneNumbers.same(from, recipients.single())) {
-            return Others(listOf(from), learned = recipients.single())
+            return Others(listOf(from), learned = recipients.single().takeIf(::couldBeMine))
         }
         val keys = all.map(PhoneNumbers::matchKey)
         val candidates = recipients.filter { r ->
             val without = keys.filter { it != PhoneNumbers.matchKey(r) }.toSet()
             without.isNotEmpty() && existing.any { it == without }
         }
-        val me = candidates.singleOrNull() ?: return Others(all, learned = null)
+        val me = candidates.singleOrNull()?.takeIf(::couldBeMine) ?: return Others(all, learned = null)
         return Others(all.filterNot { PhoneNumbers.same(it, me) }, learned = me)
     }
 
