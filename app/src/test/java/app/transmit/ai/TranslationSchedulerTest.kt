@@ -14,8 +14,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The one queue automatic translation goes through: the open chat's messages before the inbox's previews before
- * anything else, each source in its own order; one run per key; a new picture from a source re-orders its work and
+ * The one queue automatic translation goes through: the open chat's messages before notifications' messages before
+ * the inbox's previews before anything else, each source in its own order; one run per key; a new picture from a source re-orders its work and
  * drops what it no longer shows (unless started); a few workers at a time, a batch each.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -51,13 +51,21 @@ class TranslationSchedulerTest {
     private fun TestScope.harness(workers: Int = 1, blocking: Boolean = false) = Harness(backgroundScope, workers, blocking)
 
     @Test
-    fun theOpenChatComesFirstThenTheInboxThenAnythingElse() = runTest {
-        val h = harness()
-        h.scheduler.set("notification", Tier.OTHER, tasks("o1"))
-        h.scheduler.set("inbox", Tier.INBOX, tasks("i1", "i2"))
-        h.scheduler.set("chat:1", Tier.CHAT, tasks("c1", "c2"))
+    fun theOpenChatComesFirstThenNotificationsThenTheInboxThenAnythingElse() = runTest {
+        val h = harness(workers = 1, blocking = true)
+        h.scheduler.set("busy", Tier.CHAT, tasks("busy"))
         runCurrent()
-        assertEquals(listOf("c1", "c2", "i1", "i2", "o1"), h.order)
+        h.scheduler.set("background", Tier.OTHER, tasks("o1"))
+        h.scheduler.set("inbox", Tier.INBOX, tasks("i1", "i2"))
+        val notified = launch { h.scheduler.await(Tier.NOTIFICATION, tasks("n1")) }
+        runCurrent()
+        h.scheduler.set("chat:1", Tier.CHAT, tasks("c1", "c2"))
+        // A notification is posted once, so its message goes ahead of the inbox's previews, but not of the open chat.
+        assertEquals(listOf("c1", "c2", "n1", "i1", "i2", "o1"), h.scheduler.queuedKeys())
+        h.release("busy", "c1", "c2", "n1", "i1", "i2", "o1")
+        runCurrent()
+        assertEquals(listOf("busy", "c1", "c2", "n1", "i1", "i2", "o1"), h.order)
+        assertTrue(notified.isCompleted)
     }
 
     @Test
@@ -187,7 +195,7 @@ class TranslationSchedulerTest {
         val h = harness(workers = 1, blocking = true)
         var done = false
         launch {
-            h.scheduler.await(Tier.OTHER, tasks("g7|es"))
+            h.scheduler.await(Tier.NOTIFICATION, tasks("g7|es"))
             done = true
         }
         runCurrent()
@@ -205,7 +213,7 @@ class TranslationSchedulerTest {
         runCurrent()
         var done = false
         launch {
-            h.scheduler.await(Tier.OTHER, tasks("g7|es"))
+            h.scheduler.await(Tier.NOTIFICATION, tasks("g7|es"))
             done = true
         }
         runCurrent()
@@ -223,7 +231,7 @@ class TranslationSchedulerTest {
         h.scheduler.set("busy", Tier.CHAT, tasks("busy"))
         runCurrent()
         h.scheduler.set("inbox", Tier.INBOX, tasks("g7|es"))
-        val waiting = launch { h.scheduler.await(Tier.OTHER, tasks("g7|es")) }
+        val waiting = launch { h.scheduler.await(Tier.NOTIFICATION, tasks("g7|es")) }
         runCurrent()
         h.scheduler.clear("inbox")
         assertEquals(listOf("g7|es"), h.scheduler.queuedKeys())

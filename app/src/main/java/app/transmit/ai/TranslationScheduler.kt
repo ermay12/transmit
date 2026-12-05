@@ -26,8 +26,11 @@ class TranslationScheduler<T : Any>(
     private val workers: Int = WORKERS,
     private val run: suspend (List<T>) -> Unit,
 ) {
-    /** Who wants the work, most important first. */
-    enum class Tier { CHAT, INBOX, OTHER }
+    /**
+     * Who wants the work, most important first: the open chat's messages on screen; a notification's message, which
+     * is posted once and soon out of date; the inbox's previews on screen; anything else (the demo's chats).
+     */
+    enum class Tier { CHAT, NOTIFICATION, INBOX, OTHER }
 
     data class Task<T>(val key: String, val batch: String, val limit: Int, val payload: T)
 

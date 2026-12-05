@@ -28,8 +28,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Decides what to translate, batches requests, dedupes in-flight work and stores the results. Automatic work goes
- * through one [TranslationScheduler]: the open chat's messages on screen first, then the inbox's previews on screen,
- * then anything else (notifications, the demo's chats).
+ * through one [TranslationScheduler]: the open chat's messages on screen first, then notifications' messages, then the
+ * inbox's previews on screen, then anything else (the demo's chats).
  */
 class TranslationManager(
     private val dao: TransmitDao,
@@ -291,15 +291,16 @@ class TranslationManager(
 
     /**
      * [message] translated as opening its chat would translate it (sent ones only with
-     * [AppSettings.translateOutgoing]), and romanized where that's automatic. It waits its turn behind what's on
-     * screen, and this returns once it's done, or once the same message, already on its way, is.
+     * [AppSettings.translateOutgoing]), and romanized where that's automatic, for its notification. It goes after the
+     * open chat's messages on screen and before the inbox's previews (a notification is posted once, so its
+     * translation can't wait long), and this returns once it's done, or once the same message, already on its way, is.
      */
     private suspend fun translateOne(threadId: Long, message: Message) {
         val s = aiSettings()
         if (message.outgoing && !s.translateOutgoing) return
         val eff = policy.effective(threadId, s)
         if (!eff.autoTranslate || !isAutoTranslatable(message) || !aiAvailable()) return
-        scheduler.await(Tier.OTHER, listOf(task(Work.Translate(threadId, message.key, eff.target, message, null))))
+        scheduler.await(Tier.NOTIFICATION, listOf(task(Work.Translate(threadId, message.key, eff.target, message, null))))
     }
 
     /** User-initiated translation. Throws [AiBlockedException] / [AiException] for the UI to handle. */
