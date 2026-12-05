@@ -3,6 +3,7 @@ package app.transmit.ui.modes
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -113,7 +114,9 @@ fun TurnOnRcsScreen(from: String, onBack: () -> Unit) {
     }
     Centered(onBack = onBack) {
         Title(stringResource(R.string.rcs_title))
-        Instruction(1, stringResource(R.string.rcs_open_messages))
+        // Step 1 says what the button does: open Google Messages, or get it from Google Play.
+        val open = stringResource(GoogleMessages.openLabel(installed))
+        Instruction(1, open)
         Instruction(2, stringResource(R.string.rcs_step_default))
         Instruction(3, stringResource(R.string.onboarding_pair_return))
         Spacer(Modifier.height(28.dp))
@@ -123,7 +126,7 @@ fun TurnOnRcsScreen(from: String, onBack: () -> Unit) {
         ) {
             Icon(Icons.AutoMirrored.Filled.OpenInNew, null)
             Spacer(Modifier.width(12.dp))
-            Text(stringResource(if (installed) R.string.rcs_open_messages else R.string.rcs_get_messages), style = MaterialTheme.typography.titleMedium)
+            Text(open, style = MaterialTheme.typography.titleMedium)
         }
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterHorizontally)) {
@@ -182,6 +185,10 @@ object GoogleMessages {
 
     /** Installed and enabled, so [open] opens it rather than its Play listing ("Get Google Messages" otherwise). */
     fun installed(context: Context): Boolean = launchIntent(context) != null
+
+    /** Turn on RCS's step 1 and button: "Open Messages" when [installed], else "Get Google Messages" (its Play listing). */
+    @StringRes
+    fun openLabel(installed: Boolean): Int = if (installed) R.string.rcs_open_messages else R.string.rcs_get_messages
 
     /**
      * Opens Google Messages, which asks to be made the default SMS app; if it isn't installed, its Play listing. What

@@ -75,7 +75,7 @@
     <string name="rcs_title">Turn on RCS</string>
     <!-- Step 1 on Turn on RCS, and its button, which opens Google Messages. -->
     <string name="rcs_open_messages">Open Messages</string>
-    <!-- Turn on RCS's button when Google Messages isn't installed: opens its Play listing. -->
+    <!-- Step 1 and the button on Turn on RCS when Google Messages can't be opened: the button opens its Play listing. -->
     <string name="rcs_get_messages">Get Google Messages</string>
     <string name="rcs_step_default">Set Messages as your default SMS app</string>
     <!-- SMS mode, after the user made another app the default SMS app: pair with Google Messages, or take SMS back. -->

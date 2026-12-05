@@ -15,7 +15,7 @@
 | Settings in SMS mode (the row's subtitle) | `rcs_banner` | You will miss RCS texts until you enable them |
 | Turn on RCS | `rcs_title` | Turn on RCS |
 | Turn on RCS (step 1, and the button, which opens Google Messages) | `rcs_open_messages` | Open Messages |
-| Turn on RCS (the button when Google Messages isn't installed; opens its Play listing) | `rcs_get_messages` | Get Google Messages |
+| Turn on RCS (step 1, and the button, when Google Messages can't be opened; the button opens its Play listing) | `rcs_get_messages` | Get Google Messages |
 | Turn on RCS (step 2) | `rcs_step_default` | Set Messages as your default SMS app |
 | Turn on RCS (step 3) | `onboarding_pair_return` | Come back to Transmit |
 | Turn on RCS | `action_not_now` | Not now |
