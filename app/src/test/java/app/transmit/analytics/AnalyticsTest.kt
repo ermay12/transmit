@@ -63,9 +63,9 @@ class AnalyticsTest {
                 properties += name to value
             }
         }
+        Analytics.flags = MemoryFlags()
         try {
             Analytics.paired("google", mode = "rcs")
-            Analytics.paired("sms_role", mode = "sms")
             Analytics.smsRoleRequested("onboarding", via = "dialog")
             Analytics.smsRoleRequested("onboarding", via = "settings")
             Analytics.smsRoleGranted("onboarding")
@@ -76,11 +76,11 @@ class AnalyticsTest {
             Analytics.rcsSetupReturned(switched = true)
         } finally {
             Analytics.sink = null
+            Analytics.flags = null
         }
         assertEquals(
             listOf(
                 "paired" to mapOf("method" to "google", "mode" to "rcs"),
-                "paired" to mapOf("method" to "sms_role", "mode" to "sms"),
                 "sms_role_requested" to mapOf("from" to "onboarding", "via" to "dialog"),
                 "sms_role_requested" to mapOf("from" to "onboarding", "via" to "settings"),
                 "sms_role_granted" to mapOf("from" to "onboarding"),
@@ -93,13 +93,60 @@ class AnalyticsTest {
             events,
         )
         // Pairing sets the mode user property first, so the conversion carries it.
-        assertEquals(listOf("mode" to "rcs", "mode" to "sms"), properties)
+        assertEquals(listOf("mode" to "rcs"), properties)
         // Names Firebase accepts: at most 40 characters, letters, digits and underscores, no reserved prefix.
         for ((name, params) in events) {
             assertTrue(name, Regex("[a-z][a-z0-9_]{0,39}").matches(name))
             assertFalse(name, name.startsWith("google_") || name.startsWith("firebase_") || name.startsWith("ga_"))
             params.keys.forEach { assertTrue(it, Regex("[a-z][a-z0-9_]{0,39}").matches(it)) }
         }
+    }
+
+    /** `paired` is a Google Ads conversion: one per install, whichever way and however often the user connects. */
+    @Test
+    fun pairedCountsOncePerInstall() {
+        val events = mutableListOf<String>()
+        val properties = mutableListOf<Pair<String, String?>>()
+        Analytics.sink = object : Analytics.Sink {
+            override fun event(name: String, params: Map<String, String>) {
+                events += "$name ${params["mode"]}"
+            }
+
+            override fun property(name: String, value: String?) {
+                properties += name to value
+            }
+        }
+        try {
+            // A new user in SMS mode, who later connects Google Messages, then pairs again from Settings.
+            Analytics.flags = MemoryFlags()
+            Analytics.paired("sms_role", mode = "sms")
+            Analytics.paired("google", mode = "rcs")
+            Analytics.paired("google", mode = "rcs")
+            assertEquals(listOf("paired sms"), events)
+            // The mode property still follows the user.
+            assertEquals(listOf("sms", "rcs", "rcs"), properties.map { it.second })
+
+            // An install that paired in an earlier version sent it then.
+            events.clear()
+            Analytics.flags = MemoryFlags()
+            Analytics.pairedBefore()
+            Analytics.paired("sms_role", mode = "sms")
+            assertEquals(emptyList<String>(), events)
+
+            // Before start (no flags), nothing is sent.
+            Analytics.flags = null
+            Analytics.paired("google", mode = "rcs")
+            assertEquals(emptyList<String>(), events)
+        } finally {
+            Analytics.sink = null
+            Analytics.flags = null
+        }
+    }
+
+    private class MemoryFlags : Analytics.Flags {
+        private val set = mutableSetOf<String>()
+        override fun isSet(key: String) = key in set
+        override fun claim(key: String) = set.add(key)
     }
 
     @Test

@@ -95,8 +95,9 @@ fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> U
     val access by vm.access.collectAsStateWithLifecycle()
     val mode by vm.mode.collectAsStateWithLifecycle()
     var step by rememberSaveable { mutableIntStateOf(OnboardingSteps.first(vm.mode.value)) }
-    // Set when the user leaves for the pairing screen, so coming back paired moves on.
-    var pairingStarted by rememberSaveable { mutableStateOf(false) }
+    // Set when the user leaves for the pairing screen, so coming back paired moves on. Set from the start in RCS mode:
+    // an install that paired before but never finished carries on from pairing, as 1.0.9 did.
+    var pairingStarted by rememberSaveable { mutableStateOf(OnboardingSteps.resumesPairing(vm.mode.value)) }
     // Set when the user asks for the role, so it moves on once Transmit holds it, however it comes back: Android's
     // dialog, Settings' Default apps, or a later open of the app.
     var roleRequested by rememberSaveable { mutableStateOf(OnboardingSteps.resumesSetUp(vm.mode.value)) }
@@ -107,7 +108,8 @@ fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> U
     /** [ai]: how translation was set up, for [Analytics.onboardingFinished]. */
     fun finish(ai: String) {
         Analytics.onboardingFinished(ai)
-        // SMS mode's "paired": the user's own texts are in Transmit. Pairing counts itself in RCS mode.
+        // SMS mode's "paired": the user's own texts are in Transmit. Pairing counts itself in RCS mode. Either way it's
+        // sent once per install.
         if (vm.mode.value == AppMode.SMS) Analytics.paired("sms_role", mode = "sms")
         vm.setOnboarded()
         onDone()
@@ -124,6 +126,11 @@ fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> U
                 vm.trial.start()
             }
         }
+    }
+    // Google Messages got paired meanwhile (RCS mode): the texting-app step is never shown then, pairing is.
+    LaunchedEffect(mode, step) {
+        val shown = OnboardingSteps.shown(step, mode)
+        if (shown != step) step = shown
     }
     // Transmit holds the role it asked for: on to the inbox. Nothing is asked in between; the role grants contacts
     // and notifications.
@@ -206,7 +213,7 @@ fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> U
             }
         }
         if (step == OnboardingSteps.LANGUAGES) {
-            Button(onClick = { Analytics.languagesChosen(s.targetLang, s.nativeLang, s.level.name.lowercase()); step = OnboardingSteps.TEXTING_APP }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.onboarding_continue)) }
+            Button(onClick = { Analytics.languagesChosen(s.targetLang, s.nativeLang, s.level.name.lowercase()); step = OnboardingSteps.afterLanguages(vm.mode.value) }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.onboarding_continue)) }
         }
     }
 }

@@ -36,6 +36,28 @@ object Analytics {
     @Volatile
     private var prefs: SharedPreferences? = null
 
+    /** What was sent once per install ([once], [paired]): the app's preferences, or a unit test's own. */
+    internal interface Flags {
+        fun isSet(key: String): Boolean
+
+        /** Sets [key]; false when it was set already. */
+        fun claim(key: String): Boolean
+    }
+
+    private class PrefsFlags(private val prefs: SharedPreferences) : Flags {
+        override fun isSet(key: String) = prefs.getBoolean(key, false)
+
+        override fun claim(key: String): Boolean = synchronized(this) {
+            if (prefs.getBoolean(key, false)) return false
+            prefs.edit().putBoolean(key, true).apply()
+            true
+        }
+    }
+
+    /** Null until [start], and in unit tests unless they set it: then once-per-install events aren't sent. */
+    @Volatile
+    internal var flags: Flags? = null
+
     @Volatile
     private var alwaysTester = false
 
@@ -44,7 +66,7 @@ object Analytics {
      * a debug build, which only the developer runs, so its events never count as a real user's.
      */
     fun start(context: Context, enabled: Boolean, alwaysTester: Boolean = false) {
-        prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).also { flags = PrefsFlags(it) }
         this.alwaysTester = alwaysTester
         firebase = runCatching {
             FirebaseAnalytics.getInstance(context).also { it.setAnalyticsCollectionEnabled(enabled) }
@@ -109,11 +131,22 @@ object Analytics {
      * The user's messages are connected: the Google Ads conversion for a working setup. [mode]: "rcs" when linked to
      * Google Messages ([method] "google"; versions with QR pairing also sent "qr"; versions before 1.1.0 sent no mode),
      * or "sms" when a new user who made Transmit their texting app reaches the inbox ([method] "sms_role").
+     *
+     * Sent once per install (from 1.1.0): connecting Google Messages after SMS mode, or pairing again from Settings,
+     * isn't a new setup. An install that paired or finished setup in an earlier version counted it then
+     * ([pairedBefore]).
      */
     fun paired(method: String, mode: String) {
         // So this event, and every one after it, carries the mode as a user property too.
         setMode(mode)
+        val f = flags ?: return
+        if (!f.claim(DONE + PAIRED)) return
         log("paired", "method" to method, "mode" to mode)
+    }
+
+    /** This install paired or finished setup before `paired` was counted once per install: it was sent then. */
+    fun pairedBefore() {
+        flags?.claim(DONE + PAIRED)
     }
 
     /**
@@ -183,15 +216,12 @@ object Analytics {
     fun firstMessageSent(translated: Boolean) = once(FIRST_MESSAGE_SENT, "translated" to if (translated) "yes" else "no")
 
     /** Whether milestone [event] was already sent on this install, so callers can skip watching for it. */
-    fun done(event: String): Boolean = prefs?.getBoolean(DONE + event, false) ?: true
+    fun done(event: String): Boolean = flags?.isSet(DONE + event) ?: true
 
     /** Logs [event] the first time only, per install (clearing the app's data or reinstalling starts over). */
     private fun once(event: String, vararg params: Pair<String, String>) {
-        val p = prefs ?: return
-        synchronized(this) {
-            if (p.getBoolean(DONE + event, false)) return
-            p.edit().putBoolean(DONE + event, true).apply()
-        }
+        val f = flags ?: return
+        if (!f.claim(DONE + event)) return
         log(event, *params)
     }
 
@@ -215,6 +245,7 @@ object Analytics {
     private const val TESTER = "tester"
     private const val MODE = "mode"
     private const val DONE = "done_"
+    private const val PAIRED = "paired"
     const val FIRST_CHAT_OPENED = "first_chat_opened"
     const val FIRST_TRANSLATION_SEEN = "first_translation_seen"
     const val FIRST_MESSAGE_SENT = "first_message_sent"

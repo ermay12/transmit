@@ -235,6 +235,8 @@ class AppContainer(val context: Context) {
         // Before anything is posted: notifications from the transport this process didn't start in go.
         runCatching { notifier.checkTransportAtStart() }.onFailure { Log.w("AppContainer", "Notification check failed", it) }
         scope.launch { modes.migrate() }
+        // `paired` counts once per install: one that paired or finished setup in an earlier version sent it then.
+        scope.launch { if (bridge.isPaired || settings.current().onboarded) Analytics.pairedBefore() }
         scope.launch { modes.state.collect(modeAnalytics::onMode) }
         // Pairing, unpairing or a pairing that ended can change the mode.
         scope.launch { bridge.state.collect { modes.refresh() } }

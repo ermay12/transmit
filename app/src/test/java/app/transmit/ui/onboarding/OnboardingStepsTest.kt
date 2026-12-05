@@ -16,9 +16,29 @@ class OnboardingStepsTest {
     fun aNewInstallStartsWithLanguages() {
         assertEquals(LANGUAGES, OnboardingSteps.first(AppMode.ONBOARDING))
         assertFalse(OnboardingSteps.resumesSetUp(AppMode.ONBOARDING))
-        // Paired but never finished (as before SMS mode): from the start, as it always was.
-        assertEquals(LANGUAGES, OnboardingSteps.first(AppMode.RCS))
+        assertFalse(OnboardingSteps.resumesPairing(AppMode.ONBOARDING))
+        assertEquals(TEXTING_APP, OnboardingSteps.afterLanguages(AppMode.ONBOARDING))
+    }
+
+    /**
+     * Paired before 1.1.0 but never finished (the free week failed, or a GitHub copy): it carries on from pairing as
+     * 1.0.9 did, to the free week or Turn on translation, and never sees "Make Transmit your texting app".
+     */
+    @Test
+    fun pairedButNeverFinishedCarriesOnFromPairing() {
+        assertEquals(PAIR, OnboardingSteps.first(AppMode.RCS))
+        assertTrue(OnboardingSteps.resumesPairing(AppMode.RCS))
         assertFalse(OnboardingSteps.resumesSetUp(AppMode.RCS))
+        assertEquals(PAIR, OnboardingSteps.afterLanguages(AppMode.RCS))
+        assertEquals(LANGUAGES, OnboardingSteps.back(PAIR, AppMode.RCS))
+        assertEquals(PAIR, OnboardingSteps.back(TRANSLATION, AppMode.RCS))
+        // Whatever step is saved, RCS mode never shows the texting-app step.
+        for (step in listOf(LANGUAGES, TEXTING_APP, PAIR, TRANSLATION)) {
+            assertTrue(OnboardingSteps.shown(step, AppMode.RCS) != TEXTING_APP)
+        }
+        assertEquals(PAIR, OnboardingSteps.shown(TEXTING_APP, AppMode.RCS))
+        assertEquals(TEXTING_APP, OnboardingSteps.shown(TEXTING_APP, AppMode.ONBOARDING))
+        assertEquals(TEXTING_APP, OnboardingSteps.shown(TEXTING_APP, AppMode.SMS))
     }
 
     /** Granted the role, then left before the free week started: back at step 2, which carries on to the inbox. */
