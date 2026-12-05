@@ -88,6 +88,8 @@
     <string name="connect_gm_title">Connect Google Messages</string>
     <string name="connect_gm_body">Connect Transmit to Google Messages to get all your texts, including RCS.</string>
     <string name="connect_gm_keep_sms">Keep using SMS in Transmit</string>
+    <!-- Under the role request's button after the user came back without making Transmit the default SMS app: opens Settings' Default apps. -->
+    <string name="sms_role_choose_in_settings">Choose in Settings</string>
     <!-- Under the buttons while a Google Messages pairing kept from before is tried; the inbox opens if it works. -->
     <string name="connect_gm_reconnecting">Connecting to Google Messages…</string>
 

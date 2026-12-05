@@ -26,6 +26,7 @@
 | Connect Google Messages | `onboarding_pair_return` | Come back to Transmit |
 | Connect Google Messages | `onboarding_pair_connect` | Connect |
 | Connect Google Messages (asks for the default-SMS-app role again) | `connect_gm_keep_sms` | Keep using SMS in Transmit |
+| Onboarding step 2 and Connect Google Messages, a small link under the buttons once the user came back without making Transmit the default SMS app (Android's dialog refused, or not shown); opens Settings' Default apps | `sms_role_choose_in_settings` | Choose in Settings |
 | Connect Google Messages (under the buttons while a pairing kept from before is tried; the inbox opens if it works) | `connect_gm_reconnecting` | Connecting to Google Messages… |
 | Chat, in place of the compose bar, in an RCS group or business chat in SMS mode (Google Messages kept it in the phone's store; SMS can't reach it). "Turn on RCS" (`rcs_title`) follows as the link: "RCS chats can't be answered by SMS · Turn on RCS". Also the error if a share or notification reply tries | `rcs_chat_read_only` | RCS chats can't be answered by SMS |
 | Inbox, chat title and sender name in SMS mode for a business chat whose agent id gives no readable name (in code, `RcsAddresses.BUSINESS_LABEL`; a readable one shows as the name, e.g. "Acme Bank") | (code) | Business chat |

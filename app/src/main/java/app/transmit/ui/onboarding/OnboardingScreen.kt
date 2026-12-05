@@ -200,6 +200,13 @@ fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> U
                             },
                             onRcs = { step = OnboardingSteps.PAIR },
                             onDemo = onDemo,
+                            // After a refusal (or a dialog Android didn't show): the SMS app picked by hand.
+                            onSettings = if (requestRole.denied) {
+                                {
+                                    roleRequested = true
+                                    requestRole.chooseInSettings()
+                                }
+                            } else null,
                         )
                         OnboardingSteps.PAIR -> PairStep(
                             vm, pairingStarted, busy = busy,
@@ -296,6 +303,7 @@ private fun ColumnScope.TextingAppStep(
     onContinue: () -> Unit,
     onRcs: () -> Unit,
     onDemo: () -> Unit,
+    onSettings: (() -> Unit)?,
 ) {
     LaunchedEffect(Unit) { if (vm.canBuy) vm.warmTrial() }
     Title(stringResource(R.string.onboarding_sms_title), stringResource(R.string.onboarding_sms_body, s.target.name), onLongPress = onDemo)
@@ -313,6 +321,7 @@ private fun ColumnScope.TextingAppStep(
     }
     // One line under Continue, the privacy policy linked at its end.
     if (SHOW_TRANSLATION_NOTE) PrivacyNote(stringResource(R.string.onboarding_translation_note), Modifier.fillMaxWidth().padding(top = 12.dp))
+    if (onSettings != null) ChooseInSettings(onSettings, Modifier.align(Alignment.CenterHorizontally))
     Spacer(Modifier.height(8.dp))
     TextButton(onClick = onRcs, modifier = Modifier.align(Alignment.CenterHorizontally)) {
         Text(stringResource(R.string.onboarding_sms_rcs_instead))
@@ -417,6 +426,17 @@ private fun ColumnScope.TranslationStep(vm: SettingsViewModel, onPlans: () -> Un
         modifier = Modifier.align(Alignment.CenterHorizontally),
     ) { Text(stringResource(R.string.action_not_now)) }
     if (ownKey) OwnKeyDialog(vm, onDismiss = { ownKey = false }, onDone = { ownKey = false; onFinish("own_key") })
+}
+
+/**
+ * "Choose in Settings": a small link under a role request that came back without the role, opening Default apps
+ * ([app.transmit.ui.modes.SmsRoleRequest.chooseInSettings]).
+ */
+@Composable
+internal fun ChooseInSettings(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TextButton(onClick = onClick, modifier = modifier) {
+        Text(stringResource(R.string.sms_role_choose_in_settings), style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 /** A numbered step, laid out like [Benefit]. */

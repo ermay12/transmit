@@ -52,6 +52,7 @@ import app.transmit.R
 import app.transmit.app
 import app.transmit.gm.BridgeState
 import app.transmit.ui.GoogleMessagesAlerts
+import app.transmit.ui.onboarding.ChooseInSettings
 import app.transmit.ui.onboarding.Instruction
 import app.transmit.ui.onboarding.Title
 
@@ -81,9 +82,10 @@ fun ConnectGoogleMessagesScreen(onConnect: () -> Unit) {
             Text(stringResource(R.string.onboarding_pair_connect), style = MaterialTheme.typography.titleMedium)
         }
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = requestRole, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+        TextButton(onClick = { requestRole() }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
             Text(stringResource(R.string.connect_gm_keep_sms))
         }
+        if (requestRole.denied) ChooseInSettings(requestRole::chooseInSettings, Modifier.align(Alignment.CenterHorizontally))
         if (reconnecting) {
             Spacer(Modifier.height(8.dp))
             Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {

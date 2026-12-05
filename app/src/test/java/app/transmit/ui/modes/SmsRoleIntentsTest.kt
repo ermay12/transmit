@@ -18,6 +18,14 @@ class SmsRoleIntentsTest {
         assertFalse(SmsRoleIntents.dialogSkipped(Activity.RESULT_CANCELED, held = false, elapsedMs = 2_500))
     }
 
+    /** On a slow phone a skipped dialog can take longer than the rule allows: any refusal offers Settings. */
+    @Test
+    fun anyRefusalOffersSettings() {
+        assertFalse(SmsRoleIntents.dialogSkipped(Activity.RESULT_CANCELED, held = false, elapsedMs = SmsRoleIntents.SKIPPED_WITHIN_MS + 300))
+        assertTrue(SmsRoleIntents.offerSettings(held = false))
+        assertFalse(SmsRoleIntents.offerSettings(held = true))
+    }
+
     @Test
     fun anyGrantIsAGrant() {
         assertFalse(SmsRoleIntents.dialogSkipped(Activity.RESULT_OK, held = true, elapsedMs = 50))
