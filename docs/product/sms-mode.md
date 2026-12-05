@@ -161,3 +161,10 @@ Gotchas for the next agents:
 - **Ids and keys:** thread ids don't collide (GM's are ≥ 10^10). SMS keys must not start with "g": `deleteOrphanPlaceholderTranslations` is GM-only. Per-chat settings and drafts are keyed by thread id, so carrying them over by phone number is still to do.
 - **Role:** `SmsRole.held` stays false until the manifest declares what the role requires.
 - **Tests:** `./gradlew :app:testDebugUnitTest`.
+
+### Play compliance drafts, 2026-12-04
+
+Docs only, nothing deployed or sent to Play: `docs/launch/sms-permissions-declaration.md` (form answers, demo video script, rejection causes); privacy policy, terms, Data safety, store listing and App access text updated as "proposed for 1.1.0"; submission steps in `launch-checklist.md` §12. For the build:
+- Keep the manifest to this spec's list. The 7f94b97 manifest also had `WRITE_SMS` and `READ_PHONE_NUMBERS`; if either stays, tell the docs.
+- Recommended: the AI note and Privacy policy link (`PrivacyNote(managedAiDisclosure())`) under Continue on "Make Transmit your texting app". Since 1.0.8 it shows only when the free week fails, and SMS text going to an AI is what the User Data policy's prominent disclosure covers.
+- The App access text and the review instructions name "Make Transmit your texting app" and "Turn on translation", and the demo long-press on that heading. If any changes, update them.

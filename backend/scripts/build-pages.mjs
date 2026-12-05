@@ -105,7 +105,7 @@ const terms = page(tos.title, tos.body);
 const home = page(
   "Transmit",
   `<h1>Transmit</h1>
-<p>Transmit is an Android app for language learners. It shows your Google Messages chats with AI translation and a tutor.</p>
+<p>Transmit is an Android texting app for language learners, with AI translation and a tutor.</p>
 <p class="muted">This address is Transmit's server. It hands out the AI keys for the free week and for subscriptions; it has nothing else to show.</p>
 <p><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a></p>`,
 );

@@ -206,3 +206,47 @@ Before flipping:
 - [ ] Handle data deletion requests as the privacy policy promises: find the row by order ID, delete it, and delete the key.
 - [ ] Keep `data-safety.md` and the privacy policy in step with the code. Update them when anything sent off the device changes.
 - [x] Trial daily budget (`TRIAL_DAILY_BUDGET_USD`): turned off on 2026-11-25 (set to the maximum, 100000; Worker version `8c7216d6`), before the Google Ads campaign. Real trial use is about a penny a day per user. Spend is capped by the Transmit Customers workspace's $100/day budget on OpenRouter, which also stops paying subscribers' keys if it's reached, so watch the $70 spend alert.
+
+## 12. 1.1.0 (SMS mode)
+
+Drafted on 2026-12-04 on branch `sms-mode` (spec: `docs/product/sms-mode.md`), before the code exists. **Nothing is deployed or changed in Play Console yet.** The privacy policy and terms changes are in the repo only: **not deployed**. The drafts:
+
+- `sms-permissions-declaration.md`: the SMS and Call Log declaration, the demo video script, and the rejection causes.
+- `privacy-policy.md` and `terms-of-service.md` (SMS mode), `data-safety.md` (the answers don't change), `store-listing.md` and `content-rating-and-declarations.md` (App access), each marked "proposed for 1.1.0".
+
+Do the steps in this order. Until step 10, nothing reaches Play.
+
+### Before submission day
+
+1. [ ] **(code)** Check the build against `sms-permissions-declaration.md`, "Common rejection causes", on `emulator-5554`:
+   - the merged release manifest has exactly the five SMS permissions plus `READ_PHONE_STATE`, no call-log permission, and `WRITE_SMS` or `READ_PHONE_NUMBERS` only if kept on purpose (then update the declaration and Data safety);
+   - no runtime request for any SMS permission;
+   - the role dialog lists Transmit; sending, receiving, MMS and quick replies work;
+   - role loss stops all SMS reads, writes, sends and notifications;
+   - emergency numbers are never held back.
+2. [ ] **(code; you decide)** Show the AI note and the Privacy policy link under Continue on "Make Transmit your texting app" (and on the Pair step). Since 1.0.8 it shows only if the free week fails. Recommended: SMS text going to an AI is what the User Data policy's prominent disclosure is for.
+3. [ ] **(you)** Approve the drafts: the onboarding copy (`docs/product/copy-review.md`), the privacy policy and terms changes, the listing description and release notes, the App access text, and the declaration answers. If a heading changed in the build, update the App access text and the review instructions to match.
+4. [ ] **(you + me)** Record the demo video on the emulator from the script. You check it, then upload it to YouTube as **Unlisted** and open the link signed out.
+5. [ ] **(you)** Fill the review key into the 1.1.0 App access text and keep it outside the repo (for example `~/.config/transmit/app-access-text-1.1.0.txt`). Check the `transmit-review` key still has credit.
+
+### Submission day
+
+6. [ ] **(Worker)** Set the effective date in `privacy-policy.md` and `terms-of-service.md` to today. In `backend/`, run `npm test`, then `npm run deploy` from a checkout whose Worker code matches the live one, so only the pages change. Check that `/privacy` and `/terms` both show "SMS mode". Note the Worker version here. The pages go live before the app does, which is fine: they say "if you make Transmit your texting app", and reviewers read them during the review. The privacy policy URL in Play Console stays the same.
+7. [ ] **(Play)** Publishing overview: turn on **Managed publishing**, so the listing and App content changes go live together with 1.1.0, after approval. Otherwise the new description could go live weeks before the app can be an SMS app.
+8. [ ] **(Play)** Main store listing: paste the 1.1.0 description (`store-listing.md`, "Proposed for 1.1.0"). Save.
+9. [ ] **(Play)** App content:
+   - **App access** ("Demo mode" entry): paste the 1.1.0 text with the key (500 characters max).
+   - **Data safety:** no answers change. Open it and check that Messages → SMS or MMS is still collected and not shared.
+   - Foreground service, content rating, target audience, ads, financial features: no changes.
+10. [ ] **(Play)** Upload the 1.1.0 bundle to production (and to open and internal testing, as with 1.0.9). **From this moment nothing else can be published until the SMS declaration is approved,** on any track, store listing included. So upload only on submission day.
+11. [ ] **(Play)** App content → Sensitive app permissions → **SMS and Call Log permissions**: fill the form from `sms-permissions-declaration.md`: the permissions, Default SMS handler, the description, the review instructions, the video link, restricted access (the App access text with the key), and both confirmations. Save.
+12. [ ] **(Play)** Release notes (`store-listing.md`, 1.1.0; they mention the privacy policy change, as its section 12 promises), the rollout percentage, then Publishing overview → **Send changes for review**.
+13. [ ] Tag the bundle's commit `play-1.1.0-<versionCode>` (push only with your OK).
+
+### During and after review
+
+14. [ ] **Don't replace or halt the release while it's in review**: that delays it. Google says the SMS review "can take up to several weeks". An urgent fix meanwhile needs a build without the SMS permissions (it gets a normal review, but has no SMS mode) and 1.0.9's App access text back.
+15. [ ] If it's rejected: the email goes to the account owner and contact address. Fix, then resubmit the form. Resubmit it whenever the app's SMS use changes.
+16. [ ] Once approved: Publishing overview → **Publish changes** (managed publishing). Then turn managed publishing off if you prefer.
+17. [ ] Google Analytics: register the user property `mode` and the `mode` parameter of `paired` as custom dimensions (two names, for example "mode" and "paired mode"). The Google Ads conversion `paired` keeps its name; it now counts SMS-mode users reaching the inbox too.
+18. [ ] Record here: submission and approval dates, versionCode, the Worker version, and how long review took.

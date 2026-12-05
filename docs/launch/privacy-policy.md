@@ -26,19 +26,28 @@ From 1.0.9 (added 2026-12-02): a reaction's notification quotes the message it's
 message is translated when someone reacts to it, a sent one too (TranslationManager.translateReactedTo, from
 IncomingWorker; translateIncoming for a reaction sent as text). Section 3 changed. It went live the same day as 1.0.8's
 version, so the effective date stays December 2, 2026.
+From 1.1.0 (drafted 2026-12-04 on branch sms-mode, from the spec docs/product/sms-mode.md, before the code exists; NOT
+DEPLOYED): SMS mode, where Transmit is the default SMS app and reads, saves and sends SMS and MMS through Android's
+message store and the carrier; the free week also starts once Transmit becomes the texting app; the translation
+scheduler (every message on screen in a chat, newest first, and the previews of the chats on screen in the inbox); and
+SMS mode's Analytics events. The intro, the short version and sections 1, 2, 3, 4, 5, 6 and 7 changed. Section 2's
+heading changed (its anchor too; nothing links to it); section 7's heading must not change (Data safety links to it).
+Check every statement against the 1.1.0 build, set the effective date to the day this version goes live, and deploy
+the Worker before 1.1.0 is submitted (launch-checklist.md, 1.1.0).
 -->
 
 # Transmit privacy policy
 
 **Effective date:** December 2, 2026
 
-Transmit is an Android app for language learners. It shows your Google Messages chats with AI translation and a tutor. It's made by Eric Maynard, an individual developer ("I", "me"). This policy explains what Transmit does with your data, in plain language. If anything is unclear, write to me at ermay12@gmail.com. The free week, the plans and the rules for using them are in the [terms of service](https://transmit.ermay12.workers.dev/terms).
+Transmit is an Android texting app for language learners, with AI translation and a tutor. It can be your phone's texting app ("SMS mode"), or show your Google Messages chats instead ("Google Messages mode"). It's made by Eric Maynard, an individual developer ("I", "me"). This policy explains what Transmit does with your data, in plain language. If anything is unclear, write to me at ermay12@gmail.com. The free week, the plans and the rules for using them are in the [terms of service](https://transmit.ermay12.workers.dev/terms).
 
 ## The short version
 
 - Transmit has no accounts, no ads and no crash reporting. I don't sell your data, and it's never used to show you ads.
 - The Google Play version counts the steps of setting it up (such as signing in, pairing and starting the free week) with Google Analytics, so I can see where people get stuck and which of my ads work. Those counts never include your messages, contacts, phone number, email address or Google account.
 - Your chats are stored on your phone. Transmit's server never receives your messages.
+- If you make Transmit your texting app, it reads, saves, sends and receives your SMS and MMS texts on your phone, like any texting app. Your texts travel through your mobile carrier.
 - To translate or explain a message, Transmit sends its text, and a few earlier messages from the same chat, to an AI service:
   - With the free week or a Transmit plan, that's OpenRouter. Transmit's OpenRouter account only allows model hosts that have a zero-data-retention policy.
   - With your own API key, it's the provider you chose, under that provider's terms.
@@ -48,7 +57,7 @@ Transmit is an Android app for language learners. It shows your Google Messages 
 
 Transmit stores these only on your device:
 
-- **Your chats:** the conversations, messages, contact names and photos it gets from Google Messages, and the photos, videos and files in them (downloaded and decrypted when you open them).
+- **Your chats:** the conversations, messages, contact names and photos it gets from your phone's message store (SMS mode) or from Google Messages, and the photos, videos and files in them (downloaded when you open them, or as they arrive).
 - **What Transmit adds:** translations, explanations, drafts, per-chat settings, and a record of how much AI each chat used.
 - **Your settings:** your languages, your level and your app preferences.
 - **Secrets, encrypted with a key that never leaves your phone's Android Keystore:**
@@ -57,15 +66,28 @@ Transmit stores these only on your device:
   - your own AI API keys, if you add any;
   - the AI key Transmit's server gives you for the free week or a plan;
   - your Google Play purchase token, if you subscribe.
-- **Your contacts:** with your permission, Transmit reads your contacts to show names and photos, and to let you pick who to text. It doesn't upload your contact list, and it never sends contact names to the AI service (see section 3).
+- **Your contacts:** with your permission, Transmit reads your contacts to show names and photos, and to let you pick who to text. It doesn't upload your contact list, and it never sends contact names to the AI service (see section 3). In SMS mode, Android gives this permission with the texting-app role.
+- **Your SIM cards (SMS mode):** which SIM each text uses and the SIM's name, so Transmit can show it and send from the right one.
 
 Transmit also finds verification codes, addresses, dates, phone numbers and email addresses in messages on the device. It creates its notifications on the device too, with no push service.
 
+In SMS mode, your texts are kept in your phone's message store, which Android shares with whichever app is your texting app. Deleting a chat in Transmit deletes it there. Uninstalling Transmit or choosing another texting app doesn't delete your texts.
+
 Transmit opts out of Android's cloud backup. Unpairing from Google Messages deletes the pairing and the chats and media cached from it. Clearing Transmit's storage or uninstalling it deletes everything listed above, including the Google sign-in inside Transmit's sign-in page (that sign-in can stay active after you unpair, until you clear storage or uninstall).
 
-## 2. Google Messages
+## 2. Your texts: SMS mode and Google Messages
 
-Transmit links to Google Messages on your phone the same way Messages for Web does. Google Messages stays your phone's texting app: it still sends and receives your SMS, MMS and RCS messages.
+### SMS mode
+
+When you make Transmit your phone's texting app (Android asks you to confirm), Android lets it read, save, send and receive your SMS and MMS texts. Android also gives it your contacts, notifications and phone state (which SIM is which) with that role. Transmit doesn't ask for any of these separately.
+
+- Transmit reads the texts in your phone's message store, including texts from before you installed it and the RCS chats that Google Messages saved there.
+- Your texts, and the photos and videos in them, go to and from your mobile carrier, as with any texting app. Your carrier handles them under its own terms. They never go through Transmit's server.
+- If you choose another texting app, Transmit stops reading, saving and sending your texts as soon as it's no longer your texting app.
+
+### Google Messages mode
+
+If you connect Transmit to Google Messages instead (for RCS), Transmit links to Google Messages on your phone the same way Messages for Web does. Google Messages stays your phone's texting app: it still sends and receives your SMS, MMS and RCS messages.
 
 - Messages travel between Google Messages and Transmit through Google's servers. They're encrypted with keys that Google Messages and Transmit create when you pair. Photos and other attachments are encrypted too, each with its own key.
 - If you pair by signing in with Google, you sign in on Google's own sign-in page, inside Transmit. Transmit then keeps the resulting Google sign-in cookies on your phone, encrypted, and sends them only to Google, to connect to Google Messages. I never receive them.
@@ -79,8 +101,8 @@ Transmit is an independent app. It isn't made, endorsed or supported by Google, 
 
 When Transmit translates or explains something, it sends the AI service:
 
-- the text of the messages to translate, write in characters, or add pinyin or romaji to;
-- for context, up to 8 earlier messages from the same chat (each shortened to 400 characters). Each is labelled only "Me" or "Them", or in a group chat "Person 1", "Person 2" and so on. Names and phone numbers from your contacts or Google Messages are never sent;
+- the text of the messages to translate, write in characters, or add pinyin or romaji to. In SMS mode, these are your SMS and MMS texts;
+- for context, up to 8 earlier messages from the same chat (each shortened to 400 characters). Each is labelled only "Me" or "Them", or in a group chat "Person 1", "Person 2" and so on. Names and phone numbers from your contacts, your texts or Google Messages are never sent;
 - for **Check my translation**, your draft and, if you wrote one, what you meant in your own language;
 - for **Explain**, the message and its translation;
 - for **Listen**, the text being read aloud, when the AI voice reads it (with the free week, a plan, or your own OpenRouter key). Otherwise your phone's own text-to-speech reads it, and nothing goes to the AI service;
@@ -90,10 +112,10 @@ Transmit doesn't send the AI service contact names, phone numbers, photos, video
 
 ### When it is sent
 
-- **Automatically,** if auto-translation is on: as messages arrive, for the newest message in each of the first ten chats in your inbox (so their previews show translated), for a message someone reacts to (so the reaction's notification quotes it translated), and for the newest few messages when you open a chat. It's on by default for chats with your contacts, chats with numbers that aren't in your contacts, and your own sent messages. You can turn each one off in **Settings → Translation**, or for one chat in its settings.
+- **Automatically,** if auto-translation is on: as messages arrive, for the newest message of each chat you see in your inbox (so its preview shows translated), for a message someone reacts to (so the reaction's notification quotes it translated), and in a chat, for the messages on screen, newest first, and more as you scroll back. It's on by default for chats with your contacts, chats with numbers that aren't in your contacts, and your own sent messages. You can turn each one off in **Settings → Translation**, or for one chat in its settings.
 - **When you ask:** when you tap to translate, explain, check or listen to a message.
 - **Never** for messages that contain a verification code. Those are never translated automatically.
-- **Never** without AI. In the Google Play version, the free week starts on its own once you pair with Google Messages. If it can't start, and you don't subscribe or add your own key, translation stays off.
+- **Never** without AI. In the Google Play version, the free week starts on its own once you make Transmit your texting app or pair with Google Messages. If it can't start, and you don't subscribe or add your own key, translation stays off. Texting still works.
 
 ### Where it goes
 
@@ -141,7 +163,7 @@ AI can make mistakes. Check anything important.
 
 Transmit has a small server (a Cloudflare Worker with a Cloudflare D1 database, at `transmit.ermay12.workers.dev`). It hands out AI keys for the free week and for Google Play subscriptions, and keeps each key's allowance in step with Google Play. It never receives your messages, contacts, phone number, name, email address or Google account.
 
-**When the free week starts** (on its own, once you pair), the app sends the server:
+**When the free week starts** (on its own, once you make Transmit your texting app or pair with Google Messages), the app sends the server:
 
 - your device's Android ID, an identifier Android gives Transmit on your phone;
 - a Google Play Integrity token. The server asks Google to check it, to confirm that this is the real Transmit from Google Play, on a genuine device.
@@ -183,6 +205,7 @@ From version 1.0.3, the copy of Transmit from Google Play uses Google Analytics 
 **What is counted:**
 
 - setup steps: choosing your languages (from version 1.0.6, which languages you picked and your level), opening Google's sign-in page, signing in, seeing the emoji to confirm, pairing (by Google sign-in or QR code), the reason pairing failed as a word such as "no_phone" (from version 1.0.7), starting the free week or the reason it couldn't start, and finishing setup;
+- from version 1.1.0: asking Android to make Transmit your texting app and whether you agreed, reaching your inbox, Transmit no longer being your texting app, the steps of turning on RCS (tapping the banner, opening Google Messages, coming back), and which mode you use (SMS or Google Messages);
 - if you leave Google's sign-in page, the step you left it on, as a word such as "password", and that page's address without the part that can include your email address;
 - from version 1.0.7, a few first times after setup, each counted once: opening one of your chats, seeing a translated message, and sending a message (and whether you wrote it in the language you're practicing), plus opening the demo with its sample chats;
 - whether the phone is marked as a tester's (mine and my family's), so I can leave our own use out of the counts;
@@ -199,6 +222,7 @@ Google Analytics keeps this data for 14 months, then deletes it. Google handles 
 | Data | Where | How long |
 | --- | --- | --- |
 | Chats, translations, settings, keys | Your phone | Until you unpair (chats and media), clear Transmit's storage, or uninstall |
+| Your texts in SMS mode | Your phone's message store | Until you delete them. They stay if you uninstall Transmit or choose another texting app |
 | Message text sent for translation | OpenRouter and its model hosts (free week and plans) | Not stored after the reply, except as described in section 3 |
 | Message text sent for translation | Your own provider (own key) | Under that provider's terms |
 | Free-week record (hashed Android ID, dates, allowance) | Transmit's server | As long as Transmit's server runs, so each device gets one free week |
@@ -215,7 +239,8 @@ Google Analytics keeps this data for 14 months, then deletes it. Google handles 
 - **Limit what is sent.** Turn off auto-translation in **Settings → Translation**, or for one chat. Then a message goes to the AI service only when you tap to translate, explain, check or listen to it.
 - **Choose your provider.** Use your own API key in **Settings → Advanced**.
 - **Contacts and notifications** are optional. You can turn either permission off in Android's settings.
-- **Delete data on your phone.** Unpair, clear Transmit's storage, or uninstall.
+- **Stop SMS mode.** Make another app your texting app, in Google Messages or in Android's settings (Default apps). Transmit then stops reading, saving and sending your texts.
+- **Delete data on your phone.** Unpair, clear Transmit's storage, or uninstall. In SMS mode, delete a chat to delete its texts from your phone.
 - **Delete data on Transmit's server.** Subscription records are deleted automatically 90 days after the subscription ends or is refunded. To have yours deleted sooner, email ermay12@gmail.com with your Google Play order number (it starts with "GPA." and is in your Google Play receipt). I'll delete your subscription record and its AI key within 30 days. If the subscription is still active, the app will set it up again the next time it checks, so cancel it in Google Play first if you want it gone for good.
   - Free-week records can't be matched to you, because they only hold a keyed hash of an identifier on your phone. I keep them to prevent abuse of the free week.
 
