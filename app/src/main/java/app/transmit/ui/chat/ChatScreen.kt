@@ -98,7 +98,9 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 
 @Composable
-fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onPair: () -> Unit, onPlans: () -> Unit, onOwnKey: () -> Unit) {
+fun ChatScreen(
+    vm: ChatViewModel, onBack: () -> Unit, onPair: () -> Unit, onPlans: () -> Unit, onOwnKey: () -> Unit, onTurnOnRcs: () -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val items by vm.items.collectAsStateWithLifecycle()
@@ -110,6 +112,7 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onPair: () -> Unit, onPlan
     val sheet by vm.sheet.collectAsStateWithLifecycle()
     val people by vm.people.collectAsStateWithLifecycle()
     val recipients by vm.recipients.collectAsStateWithLifecycle()
+    val readOnly by vm.readOnly.collectAsStateWithLifecycle()
     val groupPhoto by vm.groupPhoto.collectAsStateWithLifecycle()
     val budgetPrompt by vm.budgetPrompt.collectAsStateWithLifecycle()
     val banner by vm.banner.collectAsStateWithLifecycle()
@@ -279,7 +282,9 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onPair: () -> Unit, onPlan
             }
             LinkBanner(link, onPair = onPair, onUseHere = vm::useHere)
             val s = settings
-            if (s != null && target != null) {
+            if (readOnly) {
+                ReadOnlyNotice(onTurnOnRcs, Modifier.navigationBarsPadding())
+            } else if (s != null && target != null) {
                 // The quote follows the message's bubble: its translation arriving, or a switch to the original.
                 val reply = compose.replyTo?.let { r -> items.firstOrNull { it.key == r.key }?.toQuote() ?: r }
                 ComposeBar(
@@ -311,7 +316,8 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onPair: () -> Unit, onPlan
         is Sheet.Actions -> ActionsSheet(
             item = s.item,
             onDismiss = { vm.sheet.value = null },
-            onReact = { vm.react(s.item, it) },
+            // A reaction is a text to everyone; none can go where nothing can be sent.
+            onReact = if (readOnly) null else ({ vm.react(s.item, it) }),
             onMoreEmoji = { vm.sheet.value = Sheet.Emoji(s.item) },
             onReply = if (s.item.message.replyable) ({ vm.replyTo(s.item) }) else null,
             onExplain = { vm.sheet.value = null; vm.explain(s.item) },
@@ -509,6 +515,30 @@ private fun ChatTopBar(
                 }
             }
             ChatOverflowMenu(onSearch = onSearch, onSettings = onInfo)
+        }
+    }
+}
+
+/**
+ * In place of the compose bar where nothing can be sent ([ChatViewModel.readOnly]): an RCS group or business chat in SMS
+ * mode. Shaped like the chat's banner, its next step after the text: Turn on RCS.
+ */
+@Composable
+private fun ReadOnlyNotice(onTurnOnRcs: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = modifier.fillMaxWidth()) {
+        Row(Modifier.clickable(onClick = onTurnOnRcs).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            Spacer(Modifier.width(10.dp))
+            val action = stringResource(R.string.rcs_title)
+            Text(
+                buildAnnotatedString {
+                    append(stringResource(R.string.rcs_chat_read_only))
+                    append(" · ")
+                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)) { append(action) }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
         }
     }
 }

@@ -51,6 +51,7 @@ import app.transmit.gm.GmSender
 import app.transmit.gm.GmTransport
 import app.transmit.messaging.NewReaction
 import app.transmit.messaging.TransportEvents
+import app.transmit.sms.SmsModeEntries
 import app.transmit.sms.SmsTransport
 import app.transmit.transport.AppMode
 import app.transmit.transport.ChatCarryOver
@@ -242,10 +243,17 @@ class AppContainer(val context: Context) {
                 if (w.transport === gm) BridgeService.start(context) else bridge.disconnect()
             }
         }
-        // SMS mode's start-up checks (messages left sending, MMS left to download), once SMS mode is on.
+        // SMS mode's checks (messages left sending, MMS left to download) each time SMS mode comes on: a send whose
+        // result came while the role was away would otherwise show as sending for good.
         scope.launch {
-            modes.state.first { it == AppMode.SMS }
-            sms.start()
+            val entries = SmsModeEntries()
+            modes.state.collect { mode ->
+                when (entries.next(mode == AppMode.SMS)) {
+                    SmsModeEntries.Entry.FIRST -> sms.entered(afterRoleLoss = false)
+                    SmsModeEntries.Entry.RETURN -> sms.entered(afterRoleLoss = true)
+                    null -> Unit
+                }
+            }
         }
         // Chats carry over between modes once the new one has its conversations, and their people are noted meanwhile.
         scope.launch {

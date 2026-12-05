@@ -102,6 +102,11 @@ class MmsStatusReceiver : BroadcastReceiver() {
                     ACTION_SENT -> intent.data?.let { uri ->
                         sms.sender.onMmsSent(uri, intent.getLongExtra(EXTRA_THREAD, -1), result, intent.getByteArrayExtra(SmsManager.EXTRA_MMS_DATA))
                     }
+                    // The MMSC's answer to the acknowledgement, for the log only.
+                    ACTION_ACK_SENT -> Log.i(
+                        "MmsDownloads",
+                        "MMS acknowledgement ${intent.getStringExtra(EXTRA_ACK)}: result=$result http=${intent.getIntExtra(SmsManager.EXTRA_MMS_HTTP_STATUS, 0)}",
+                    )
                     ACTION_DOWNLOADED -> intent.data?.let { uri ->
                         sms.downloaded(
                             uri, file, intent.getIntExtra(EXTRA_SUB_ID, -1), intent.getStringExtra(EXTRA_TRANSACTION_ID),
@@ -125,6 +130,7 @@ class MmsStatusReceiver : BroadcastReceiver() {
         const val EXTRA_LOCATION = "location"
         const val EXTRA_ATTEMPT = "attempt"
         const val EXTRA_THREAD = "thread"
+        const val EXTRA_ACK = "ack"
     }
 }
 

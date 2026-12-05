@@ -320,6 +320,8 @@ class ChatViewModel(
     initialAttachments: List<OutgoingAttachment>,
 ) : ViewModel() {
     val recipients = MutableStateFlow<List<String>>(emptyList())
+    /** Can be read but not answered here ([app.transmit.messaging.Inbox.readOnly]): no compose bar or reactions. */
+    val readOnly = MutableStateFlow(false)
     val groupPhoto = MutableStateFlow<android.net.Uri?>(null)
     val people = MutableStateFlow<Map<String, ContactInfo>>(emptyMap())
     private val raw = MutableStateFlow<List<Message>>(emptyList())
@@ -460,6 +462,7 @@ class ChatViewModel(
         viewModelScope.launch {
             val r = c.messaging.recipientsForThread(threadId)
             recipients.value = r
+            readOnly.value = c.messaging.readOnly(threadId)
             refreshPeople()
             chat.value = c.policy.effective(threadId, c.settings.current(), r)
             val draft = c.dao.draft(threadId)

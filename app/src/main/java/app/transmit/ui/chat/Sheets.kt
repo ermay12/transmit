@@ -104,6 +104,7 @@ import app.transmit.data.ScriptDisplay
 import app.transmit.data.chatTitle
 import app.transmit.data.db.TranslationOrigin
 import app.transmit.messaging.DeliveryStatus
+import app.transmit.messaging.Message
 import app.transmit.messaging.MessageKind
 import app.transmit.messaging.PhoneNumbers
 import app.transmit.messaging.Reactions
@@ -120,7 +121,8 @@ import kotlinx.coroutines.launch
 fun ActionsSheet(
     item: MessageUi,
     onDismiss: () -> Unit,
-    onReact: (String) -> Unit,
+    /** Null where no reaction can be sent (a read-only chat): the reactions row is left out. */
+    onReact: ((String) -> Unit)?,
     onMoreEmoji: () -> Unit,
     /** Null when the message can't be replied to. */
     onReply: (() -> Unit)?,
@@ -140,7 +142,7 @@ fun ActionsSheet(
     val mine = item.reactions.firstOrNull { it.mine }?.emoji
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            if (onReact != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Reactions.QUICK.forEach { e ->
                     Surface(
                         onClick = { onReact(e) }, shape = CircleShape,
@@ -151,7 +153,7 @@ fun ActionsSheet(
                     Icon(Icons.Default.Add, "More reactions", Modifier.padding(12.dp))
                 }
             }
-            Spacer(Modifier.height(14.dp))
+            if (onReact != null) Spacer(Modifier.height(14.dp))
             // A compact preview: what the message says in both languages.
             val tr = item.translation
             if (tr != null && tr.origin != TranslationOrigin.SAME && item.message.body.isNotBlank()) {
@@ -245,6 +247,11 @@ private class TouchClaimingFrame(context: Context) : FrameLayout(context) {
     }
 }
 
+/** Details' status line: "Received", "Sent", or "Failed (error 21)"; an error code shows only for a failed message. */
+internal fun detailsStatus(m: Message): String =
+    m.status.name.lowercase().replaceFirstChar { it.uppercase() } +
+        if (m.status == DeliveryStatus.FAILED && m.errorCode != 0) " (error ${m.errorCode})" else ""
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetailsSheet(item: MessageUi, people: Map<String, ContactInfo>, recipients: List<String>, simLabel: String?, showAiDetails: Boolean, onDismiss: () -> Unit) {
@@ -271,7 +278,7 @@ fun DetailsSheet(item: MessageUi, people: Map<String, ContactInfo>, recipients: 
                     if (m.dateSent > 0) add("Sent" to Times.full(context, m.dateSent))
                     add("Received" to Times.full(context, m.date))
                 }
-                add("Status" to m.status.name.lowercase().replaceFirstChar { it.uppercase() } + if (m.errorCode != 0) " (error ${m.errorCode})" else "")
+                add("Status" to detailsStatus(m))
                 if (!m.subject.isNullOrBlank()) add("Subject" to m.subject)
                 if (m.sizeBytes > 0) add("Size" to Formatter.formatShortFileSize(context, m.sizeBytes))
                 m.attachments.forEach { add("Attachment" to "${it.name ?: "part"} · ${it.mimeType}") }

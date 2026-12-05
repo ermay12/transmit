@@ -13,6 +13,11 @@ data class Attachment(
     val name: String?,
     /** Google Messages hasn't made the file available yet. */
     val pending: Boolean = false,
+    /**
+     * The file is on the phone already (an MMS part in its store), so reading it costs no download: a notification can
+     * show it. Google Messages' files are fetched on first read.
+     */
+    val onDevice: Boolean = false,
 ) {
     val isImage get() = mimeType.startsWith("image/")
     val isVideo get() = mimeType.startsWith("video/")
@@ -103,6 +108,11 @@ data class Conversation(
     val archivedOnPhone: Boolean = false,
     /** The group's picture in Google Messages (RCS groups); null for one-to-one chats. */
     val groupPhoto: Uri? = null,
+    /**
+     * Can be read but not answered here: in SMS mode, an RCS group or business chat Google Messages kept in the phone's
+     * store ([Inbox.readOnly]). Share targets leave it out.
+     */
+    val readOnly: Boolean = false,
 ) {
     val isGroup get() = recipients.size > 1
 }

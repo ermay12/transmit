@@ -5,6 +5,7 @@ import app.transmit.messaging.DeliveryStatus
 import app.transmit.messaging.Message
 import app.transmit.messaging.MessageKind
 import app.transmit.messaging.PhoneNumbers
+import app.transmit.messaging.RcsAddresses
 import app.transmit.messaging.Reactions
 import app.transmit.sms.pdu.MmsAddrType
 import app.transmit.sms.pdu.PduText
@@ -44,13 +45,19 @@ internal object SmsMapping {
      */
     const val ERROR_LEFT_IN_OUTBOX = -4242
 
-    fun smsKey(id: Long) = "s$id"
-    fun mmsKey(id: Long) = "m$id"
+    /**
+     * A message's key: its row's id and date as stored ("s412-1733412345678"; an MMS's date is in seconds). The store
+     * reuses ids (its tables have no AUTOINCREMENT): delete the newest texts and the next one gets the same id, so the id
+     * alone would hand a new text an old one's translation. A row's date never changes once it's written, except
+     * when Transmit sends an SMS again ([SmsSender.retry] moves its translation to the new key).
+     */
+    fun smsKey(id: Long, date: Long) = "s$id-$date"
+    fun mmsKey(id: Long, date: Long) = "m$id-$date"
 
     /** A key this transport made: whether it's an MMS row, and the row's id. Null for anyone else's key. */
     fun parseKey(key: String): Pair<Boolean, Long>? {
         if (key.length < 2) return null
-        val id = key.substring(1).toLongOrNull() ?: return null
+        val id = key.substring(1).substringBefore('-').toLongOrNull() ?: return null
         return when (key[0]) {
             's' -> false to id
             'm' -> true to id
@@ -135,15 +142,23 @@ internal object SmsMapping {
 
     fun sms(r: SmsRow): Message {
         val outgoing = r.type != SMS_INBOX
+        val status = smsStatus(r.type, r.status)
         return Message(
-            key = smsKey(r.id), id = r.id, kind = MessageKind.SMS, threadId = r.threadId,
+            key = smsKey(r.id, r.date), id = r.id, kind = MessageKind.SMS, threadId = r.threadId,
             sender = if (outgoing) null else r.address,
             recipients = if (outgoing) listOf(r.address) else emptyList(),
             body = r.body, date = r.date, dateSent = r.dateSent.takeIf { it > 0 } ?: r.date,
-            outgoing = outgoing, status = smsStatus(r.type, r.status), read = r.read, subId = r.subId,
-            errorCode = r.errorCode,
+            outgoing = outgoing, status = status, read = r.read, subId = r.subId,
+            errorCode = errorCode(status, r.errorCode),
         )
     }
+
+    /**
+     * The error worth showing for a message of [status] whose row says [stored]: only a failed one's, and only a real
+     * code. Some phones store -1 for every received text, and [ERROR_LEFT_IN_OUTBOX] is Transmit's own marker.
+     */
+    fun errorCode(status: DeliveryStatus, stored: Int): Int =
+        if (status == DeliveryStatus.FAILED && stored > 0) stored else 0
 
     /** An MMS's text: its text parts in order. RCS that Google Messages mirrored (`ct_t=text/plain`) keeps it there too. */
     fun mmsText(parts: List<PartRow>): String =
@@ -173,7 +188,7 @@ internal object SmsMapping {
             .distinctBy(PhoneNumbers::matchKey)
         val media = mediaParts(parts)
         return Message(
-            key = mmsKey(r.id), id = r.id,
+            key = mmsKey(r.id, r.date), id = r.id,
             kind = if (isRcsMirror(r.contentType)) MessageKind.RCS else MessageKind.MMS,
             threadId = r.threadId,
             sender = if (outgoing) null else from,
@@ -266,6 +281,62 @@ internal object SmsMapping {
     }
 
     data class Others(val addresses: List<String>, val learned: String?)
+
+    // ---- RCS conversations Google Messages mirrored into the store (RcsAddresses) ---------------------
+
+    /** An MMS row's addresses, and whether the user sent it: what the people of an RCS conversation are read from. */
+    data class AddrMessage(val outgoing: Boolean, val addrs: List<AddrRow>)
+
+    /** A conversation whose recipients include an RCS stand-in: it can be read, but nothing can be sent to it by SMS. */
+    fun readOnly(recipients: List<String>) = recipients.any(RcsAddresses::isStandIn)
+
+    /**
+     * The people of an RCS group, from the addresses of some of its newest messages ([messages]), since the
+     * conversation's own recipient is the group's stand-in. Google Messages writes a received one as FROM the sender, TO
+     * the user and CC everyone else in the group, and a sent one FROM the user, TO everyone. So the user is: [own], the
+     * sender of a sent one, and the TO of a received one that has CCs. Phone numbers only, each once, in order of
+     * appearance.
+     */
+    fun rcsGroupPeople(messages: List<AddrMessage>, own: Set<String>): List<String> {
+        val me = own.toMutableSet()
+        for (m in messages) {
+            if (m.outgoing) m.addrs.filter { it.type == MmsAddrType.FROM }.forEach { me += it.address }
+            else if (m.addrs.any { it.type == MmsAddrType.CC }) m.addrs.filter { it.type == MmsAddrType.TO }.forEach { me += it.address }
+        }
+        val meKeys = me.filter { usable(it) }.map(PhoneNumbers::matchKey).toSet()
+        return messages.flatMap { it.addrs }.map { it.address }
+            .filter { a -> usable(a) && !RcsAddresses.isStandIn(a) && PhoneNumbers.matchKey(a) !in meKeys }
+            .distinctBy(PhoneNumbers::matchKey)
+    }
+
+    /**
+     * Who a business chat is with: the agent address its messages came from or went to (`…@rbm.goog`, which may name
+     * the business), else [standIn], the conversation's own (`…@bot.rcs.google.com`).
+     */
+    fun businessAddress(messages: List<AddrMessage>, standIn: String): String {
+        val agents = messages.flatMap { it.addrs }.map { it.address }
+            .filter { RcsAddresses.kind(it) == RcsAddresses.Kind.BUSINESS && it != standIn }
+        return agents.firstOrNull { RcsAddresses.businessName(it) != null } ?: agents.firstOrNull() ?: standIn
+    }
+
+    /**
+     * Conversations that are one: Android's store can keep the same RCS stand-in address twice (two canonical
+     * addresses with the same text, seen for an RCS group on a Pixel), giving one RCS group two threads. [threads] are
+     * (thread id, recipients); threads whose recipients are exactly one and the same stand-in are merged. Each merged
+     * thread maps to all its threads' ids, the lowest (oldest, and so stable) first; others aren't listed.
+     */
+    fun mergedThreads(threads: List<Pair<Long, List<String>>>): Map<Long, List<Long>> {
+        val byStandIn = threads
+            .filter { (_, r) -> r.size == 1 && RcsAddresses.isStandIn(r.single()) }
+            .groupBy({ (_, r) -> r.single() }, { (id, _) -> id })
+        val out = HashMap<Long, List<Long>>()
+        for (ids in byStandIn.values) {
+            if (ids.size < 2) continue
+            val sorted = ids.distinct().sorted()
+            sorted.forEach { out[it] = sorted }
+        }
+        return out
+    }
 }
 
 /** How a text goes out: decided from what's in it, who it's for, and what the carrier allows ([MmsLimits]). */

@@ -27,6 +27,9 @@
 | Connect Google Messages | `onboarding_pair_connect` | Connect |
 | Connect Google Messages (asks for the default-SMS-app role again) | `connect_gm_keep_sms` | Keep using SMS in Transmit |
 | Connect Google Messages (under the buttons while a pairing kept from before is tried; the inbox opens if it works) | `connect_gm_reconnecting` | Connecting to Google Messages… |
+| Chat, in place of the compose bar, in an RCS group or business chat in SMS mode (Google Messages kept it in the phone's store; SMS can't reach it). "Turn on RCS" (`rcs_title`) follows as the link: "RCS chats can't be answered by SMS · Turn on RCS". Also the error if a share or notification reply tries | `rcs_chat_read_only` | RCS chats can't be answered by SMS |
+| Inbox, chat title and sender name in SMS mode for a business chat whose agent id gives no readable name (in code, `RcsAddresses.BUSINESS_LABEL`; a readable one shows as the name, e.g. "Acme Bank") | (code) | Business chat |
+| Same, for an RCS group whose people can't be read from its messages (in code, `RcsAddresses.GROUP_LABEL`; otherwise its people's names show, as for any group) | (code) | RCS group |
 
 **Needs review (1.0.0-beta7, 2026-11-20):** three new strings, each marked "(new in beta7)" below, and one removed:
 - `purchase_play_updating`: when Google Play says a plan is already owned, the app now restores; this shows only if nothing active is found. It replaces `purchase_already_owned` ("You already have this plan. Manage it in Google Play."), which an ended subscriber saw while Play's list was out of date. Wording from product.

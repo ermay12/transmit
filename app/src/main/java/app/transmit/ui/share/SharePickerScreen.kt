@@ -125,7 +125,8 @@ class SharePickerViewModel(private val c: Workspace) : ViewModel() {
 
     private suspend fun load(settings: List<ChatSettingsEntity>, limit: Int): List<ShareChat> = withContext(Dispatchers.IO) {
         val byThread = settings.associateBy { it.threadId }
-        val list = c.messaging.conversations(limit).filter { it.recipients.isNotEmpty() }
+        // Not chats that can't be answered here (RCS groups and businesses in SMS mode).
+        val list = c.messaging.conversations(limit).filter { it.recipients.isNotEmpty() && !it.readOnly }
         c.contacts.prefetch(list.flatMap { it.recipients })
         list.map { conv ->
             val people = conv.recipients.map(c.contacts::lookup)

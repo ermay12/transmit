@@ -29,6 +29,12 @@ interface Inbox {
     suspend fun recipientsForThread(threadId: Long): List<String>
 
     /**
+     * Whether [threadId] can be read but not answered here ([Conversation.readOnly]): in SMS mode, an RCS group or
+     * business chat that SMS can't reach. The chat says so in place of the compose bar.
+     */
+    suspend fun readOnly(threadId: Long): Boolean = false
+
+    /**
      * The conversation with exactly [recipients], created if there's none yet. Throws a [TransportException] when it
      * can't be had now (a [TransportUnavailable] one when not connected), with a message for the user.
      */

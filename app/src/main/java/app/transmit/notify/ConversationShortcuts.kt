@@ -69,7 +69,7 @@ class ConversationShortcuts(
         val chats = dao.allChatSettings().first().associateBy { it.threadId }
         // Read a few extra in case some of the newest are archived.
         val recent = repo.conversations(limit = max * 3)
-            .filter { it.recipients.isNotEmpty() && chats[it.threadId]?.archived(it.date) != true }
+            .filter { it.recipients.isNotEmpty() && !it.readOnly && chats[it.threadId]?.archived(it.date) != true }
             .take(max)
         contacts.prefetch(recent.flatMap { it.recipients })
         val targets = recent.map { conv ->

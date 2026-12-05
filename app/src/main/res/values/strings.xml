@@ -78,6 +78,12 @@
     <!-- Step 1 and the button on Turn on RCS when Google Messages can't be opened: the button opens its Play listing. -->
     <string name="rcs_get_messages">Get Google Messages</string>
     <string name="rcs_step_default">Set Messages as your default SMS app</string>
+    <!--
+        In place of the compose bar in an RCS group or business chat in SMS mode (Google Messages kept it in the phone's
+        store, but SMS can't reach it); "Turn on RCS" (rcs_title) follows as the link. Also the error if a share or a
+        notification reply tries.
+    -->
+    <string name="rcs_chat_read_only">RCS chats can\'t be answered by SMS</string>
     <!-- SMS mode, after the user made another app the default SMS app: pair with Google Messages, or take SMS back. -->
     <string name="connect_gm_title">Connect Google Messages</string>
     <string name="connect_gm_body">Connect Transmit to Google Messages to get all your texts, including RCS.</string>

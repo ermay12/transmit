@@ -84,21 +84,28 @@ class SmsTransport private constructor(
     private val started = AtomicBoolean(false)
 
     /**
-     * Once per process, when SMS mode is first on: messages a stopped process left sending are marked failed (now, and
-     * again a little later for ones too recent to judge), MMS still waiting to download are fetched, and old PDU files
-     * are cleared.
+     * SMS mode came on ([SmsModeEntries]): in a process that started in it, or [afterRoleLoss], when the role came back
+     * (the user gave it away and took it back, from onboarding too). Messages left sending are marked failed, with
+     * Retry ([StuckSends.cutoff]): after the role came back, all of them, since nothing could finish them meanwhile
+     * (Transmit can't write without the role, so their results went unrecorded); otherwise only ones too old to still
+     * be on their way, and again a little later. MMS waiting to download are fetched, and, once per process, old PDU
+     * files cleared.
      */
-    fun start() {
-        if (!started.compareAndSet(false, true)) return
+    fun entered(afterRoleLoss: Boolean) {
+        val first = started.compareAndSet(false, true)
+        val now = System.currentTimeMillis()
         scope.launch {
             runCatching {
-                PduFiles.sweep(context)
-                // Ready before the first group MMS: the user's own number is never one of its people.
-                if (active(context)) parts.sims.ownNumbers()
-                parts.sender.failStuck(STUCK_AFTER_MS)
+                if (first) {
+                    PduFiles.sweep(context)
+                    // Ready before the first group MMS: the user's own number is never one of its people.
+                    if (active(context)) parts.sims.ownNumbers()
+                }
+                val failed = parts.sender.failStuck(StuckSends.cutoff(now, afterRoleLoss))
+                if (failed > 0) Log.i(TAG, "Marked $failed messages left sending as failed")
                 resumeDownloads()
-                delay(STUCK_AFTER_MS)
-                parts.sender.failStuck(STUCK_AFTER_MS)
+                delay(StuckSends.GRACE_MS)
+                parts.sender.failStuck(StuckSends.cutoff(System.currentTimeMillis(), afterRoleLoss = false))
             }.onFailure { Log.w(TAG, "Start-up checks failed", it) }
         }
     }
@@ -117,7 +124,6 @@ class SmsTransport private constructor(
 
     companion object {
         private const val TAG = "SmsTransport"
-        private const val STUCK_AFTER_MS = 3 * 60_000L
 
         /** No replies, photomoji or phone-side archive over SMS; reactions go as tapback text; Transmit downloads MMS. */
         val CAPABILITIES = Capabilities(
@@ -174,6 +180,36 @@ class SmsTransport private constructor(
             val incoming = SmsIncoming(context, inbox, store, downloads, sims) { threadId, key -> transport.arrived(threadId, key) }
             transport = SmsTransport(context, Parts(inbox, sender, incoming, downloads, sims), events, scope, enterSmsMode)
             return transport
+        }
+    }
+}
+
+/** When a message still in the outbox counts as stuck: its result will never come, so it shows as failed, with Retry. */
+internal object StuckSends {
+    /** How long a send may take before it counts as stuck: results come within seconds. */
+    const val GRACE_MS = 3 * 60_000L
+
+    /**
+     * Messages still sending from before this are stuck. [afterRoleLoss]: SMS mode came back, so everything from before
+     * [now] (a result that does come later still marks it sent, see [SmsSender.onSmsSent]).
+     */
+    fun cutoff(now: Long, afterRoleLoss: Boolean): Long = if (afterRoleLoss) now else now - GRACE_MS
+}
+
+/** Tells SMS mode's entries apart, from the app's modes in order: the first in a process, or a return after another. */
+internal class SmsModeEntries {
+    enum class Entry { FIRST, RETURN }
+
+    private var last: Boolean? = null
+
+    /** The mode is now SMS ([sms]) or another: the entry this is, or null when it isn't one. */
+    fun next(sms: Boolean): Entry? {
+        val before = last
+        last = sms
+        return when {
+            !sms || before == true -> null
+            before == null -> Entry.FIRST
+            else -> Entry.RETURN
         }
     }
 }

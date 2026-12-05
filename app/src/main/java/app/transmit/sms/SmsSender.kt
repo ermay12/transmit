@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Telephony
 import android.util.Log
+import app.transmit.R
 import app.transmit.messaging.AttachmentTooLargeException
 import app.transmit.messaging.Message
 import app.transmit.messaging.MessageKind
@@ -48,6 +49,17 @@ internal class SmsSender(
         if (!active()) throw TransportException("Transmit isn't your texting app now, so it can't send texts")
     }
 
+    /**
+     * Nothing goes to an RCS group or business chat that Google Messages kept in the store ([SmsMapping.readOnly]): its
+     * stand-in address isn't a number, and texting its people would start a different conversation. The chat doesn't
+     * offer sending there; this also stops a share, a notification reply, a reaction or a retry.
+     */
+    private fun requireSendable(threadId: Long, recipients: List<String>) {
+        if (SmsMapping.readOnly(recipients) || inbox.readOnlyThread(threadId)) {
+            throw TransportException(context.getString(R.string.rcs_chat_read_only))
+        }
+    }
+
     override suspend fun sendToThread(
         threadId: Long,
         text: String,
@@ -78,6 +90,7 @@ internal class SmsSender(
     ): SendResult {
         val body = text.trim()
         if (body.isEmpty() && attachments.isEmpty()) throw TransportException("Nothing to send")
+        requireSendable(threadId, recipients)
         val emergency = recipients.any(isEmergency)
         val limits = sims.mmsLimits(subId)
         val smsParts = if (body.isEmpty()) 0 else runCatching { sims.smsManager(subId).divideMessage(body).size }.getOrDefault(1)
@@ -120,10 +133,12 @@ internal class SmsSender(
             put(Telephony.Sms.THREAD_ID, threadId)
             put(Telephony.Sms.SUBSCRIPTION_ID, subId)
             put(Telephony.Sms.STATUS, SmsMapping.SMS_STATUS_NONE)
+            // Some phones' stores default this to -1, which isn't an error.
+            put(Telephony.Sms.ERROR_CODE, 0)
         }
         val uri = runCatching { resolver.insert(Telephony.Sms.CONTENT_URI, values) }.getOrNull()
             ?: throw TransportException("Couldn't save the message to the phone")
-        val key = SmsMapping.smsKey(ContentUris.parseId(uri))
+        val key = SmsMapping.smsKey(ContentUris.parseId(uri), now)
         // Before it goes, so a translation kept with it is there when it shows as sent.
         runCatching { prepare(key) }.onFailure { Log.w(TAG, "Preparing $key failed", it) }
         dispatchSms(uri, threadId, address, body, subId)
@@ -199,6 +214,7 @@ internal class SmsSender(
         limits: MmsLimits,
         prepare: suspend (String) -> Unit,
     ): SendResult {
+        requireSendable(threadId, recipients)
         if (!limits.mmsEnabled) throw TransportException("Your carrier doesn't allow picture or group messages")
         if (recipients.size > limits.recipientLimit) {
             throw TransportException("Your carrier allows at most ${limits.recipientLimit} people in a group message")
@@ -222,7 +238,7 @@ internal class SmsSender(
         }
         val uri = runCatching { mmsStore.insertOutgoing(threadId, recipients, parts, transactionId, subId, now, pdu.size.toLong()) }
             .getOrElse { throw TransportException("Couldn't save the message to the phone", it) }
-        val key = SmsMapping.mmsKey(ContentUris.parseId(uri))
+        val key = SmsMapping.mmsKey(ContentUris.parseId(uri), now)
         runCatching { prepare(key) }.onFailure { Log.w(TAG, "Preparing $key failed", it) }
         dispatchMms(uri, threadId, pdu, subId)
         return SendResult(threadId, key)
@@ -285,16 +301,21 @@ internal class SmsSender(
         val (mms, id) = SmsMapping.parseKey(message.key) ?: return@withContext null
         if (!mms) {
             val address = message.recipients.firstOrNull() ?: inbox.recipientsOf(message.threadId).firstOrNull() ?: return@withContext null
+            requireSendable(message.threadId, listOf(address))
             val uri = ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, id)
+            // It moves to the bottom, as just sent: a new date, so a new key, and its translation goes first.
+            val now = System.currentTimeMillis()
+            val key = SmsMapping.smsKey(id, now)
+            copyTranslations(message.key, key)
             val values = ContentValues().apply {
                 put(Telephony.Sms.TYPE, SmsMapping.SMS_OUTBOX)
-                put(Telephony.Sms.DATE, System.currentTimeMillis())
+                put(Telephony.Sms.DATE, now)
                 put(Telephony.Sms.ERROR_CODE, 0)
                 put(Telephony.Sms.STATUS, SmsMapping.SMS_STATUS_NONE)
             }
             runCatching { resolver.update(uri, values, null, null) }
             dispatchSms(uri, message.threadId, address, message.body, sims.sendingSubId(message.subId))
-            return@withContext SendResult(message.threadId, message.key)
+            return@withContext SendResult(message.threadId, key)
         }
         val keep: suspend (String) -> Unit = { key -> copyTranslations(message.key, key) }
         val recipients = message.recipients.ifEmpty { inbox.recipientsOf(message.threadId) }
@@ -322,13 +343,12 @@ internal class SmsSender(
     }
 
     /**
-     * Messages left sending by a process that ended (Android stopped the app mid-send): SMS older than [olderThanMs]
-     * still in the outbox or queued, and MMS in the outbox, are marked failed so they show with a retry. A late "sent"
-     * still moves such an SMS to sent ([onSmsSent]).
+     * Messages left sending ([StuckSends]): a process that ended mid-send, or a send whose result came while the role
+     * was away. SMS from before [cutoff] still in the outbox or queued, and MMS in the outbox, are marked failed so they
+     * show with a retry. A late "sent" still moves such an SMS (and any MMS) to sent ([onSmsSent], [onMmsSent]).
      */
-    fun failStuck(olderThanMs: Long): Int {
+    fun failStuck(cutoff: Long): Int {
         if (!active()) return 0
-        val cutoff = System.currentTimeMillis() - olderThanMs
         val sms = runCatching {
             resolver.update(
                 Telephony.Sms.CONTENT_URI,

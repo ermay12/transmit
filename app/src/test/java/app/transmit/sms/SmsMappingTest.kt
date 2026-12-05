@@ -30,7 +30,7 @@ class SmsMappingTest {
         // What Google Messages writes for 1:1 RCS: ct_t text/plain, the words in a text part.
         val parts = listOf(PartRow(70, 7, "text/plain", null, "¿Cenamos a las ocho?"))
         val m = SmsMapping.mms(mmsRow(contentType = "text/plain"), parts, listOf(AddrRow("+15550001111", MmsAddrType.FROM)), emptySet(), ::noAttachment)
-        assertEquals("m7", m.key)
+        assertEquals("m7-1700000000", m.key)
         assertEquals(MessageKind.RCS, m.kind)
         assertEquals("¿Cenamos a las ocho?", m.body)
         assertEquals("+15550001111", m.sender)
@@ -104,7 +104,7 @@ class SmsMappingTest {
     @Test
     fun smsRowsBecomeMessages() {
         val inbound = SmsMapping.sms(SmsRow(5, 3, "+15550001111", "Hola", 1000, 900, SmsMapping.SMS_INBOX, false, -1, 2, 0))
-        assertEquals("s5", inbound.key)
+        assertEquals("s5-1000", inbound.key)
         assertEquals("+15550001111", inbound.sender)
         assertEquals(900L, inbound.dateSent)
         assertEquals(2, inbound.subId)
@@ -116,8 +116,9 @@ class SmsMappingTest {
 
     @Test
     fun keysAreTheTransportsOwn() {
+        assertEquals(false to 12L, SmsMapping.parseKey("s12-1733400000000"))
+        assertEquals(true to 12L, SmsMapping.parseKey("m12-1733400000"))
         assertEquals(false to 12L, SmsMapping.parseKey("s12"))
-        assertEquals(true to 12L, SmsMapping.parseKey("m12"))
         assertNull(SmsMapping.parseKey("g12"))
         assertNull(SmsMapping.parseKey("demo-1"))
         assertNull(SmsMapping.parseKey("s"))

@@ -13,6 +13,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -35,6 +36,7 @@ import app.transmit.data.db.TransmitDao
 import app.transmit.data.db.shown
 import app.transmit.data.db.shownWithReading
 import app.transmit.smart.Otp
+import app.transmit.messaging.Attachment
 import app.transmit.messaging.Message
 import app.transmit.transport.LiveWorkspace
 import app.transmit.messaging.NewReaction
@@ -239,7 +241,14 @@ class Notifier(
                     } ?: notificationText(m, translated[m.key]?.shownWithReading(display), s, eff.autoTranslate)
                     summaryText = text
                     newestAt = m.date
-                    style.addMessage(text, m.date, person)
+                    val picture = notificationPicture(m, s)
+                    if (picture == null) {
+                        style.addMessage(text, m.date, person)
+                    } else {
+                        // The picture as its own message ("📷 Photo" if it can't be shown), then any words with it.
+                        style.addMessage(NotificationCompat.MessagingStyle.Message(attachmentLabel(m) ?: text, m.date, person).setData(picture.mimeType, picture.uri))
+                        if (m.body.isNotBlank()) style.addMessage(notificationText(m.copy(attachments = emptyList()), translated[m.key]?.shownWithReading(display), s, eff.autoTranslate), m.date, person)
+                    }
                 }
                 is NotificationState.Line.Reacted -> {
                     if (shownAsText(line)) continue
@@ -336,16 +345,32 @@ class Notifier(
         else -> "your message"
     }
 
+    /**
+     * The picture a received message's notification shows: its first image, when the file is on the phone already
+     * ([Attachment.onDevice]: an MMS in SMS mode) and the notification may show content. Google Messages' pictures
+     * would have to download from Google while the system draws the notification, so RCS mode keeps the label.
+     */
+    private fun notificationPicture(m: Message, s: AppSettings): Attachment? {
+        if (s.notificationContent == NotificationContent.HIDDEN) return null
+        val picture = m.attachments.firstOrNull { it.isImage && it.onDevice && !it.pending } ?: return null
+        // The system draws notifications: it reads the picture with Transmit's access (the MMS store lets it be shared).
+        val granted = runCatching { context.grantUriPermission(SYSTEM_UI, picture.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            .onFailure { Log.w(TAG, "Notification picture not shared: ${it.javaClass.simpleName}") }.isSuccess
+        return picture.takeIf { granted }
+    }
+
+    private fun attachmentLabel(m: Message): String? = when {
+        m.mmsPending -> "⬇ Multimedia message"
+        m.attachments.any { it.isImage } -> "📷 Photo"
+        m.attachments.any { it.isVideo } -> "🎬 Video"
+        m.attachments.any { it.isAudio } -> "🎵 Audio"
+        m.attachments.isNotEmpty() -> "📎 Attachment"
+        else -> null
+    }
+
     private fun notificationText(m: Message, translation: String?, s: AppSettings, auto: Boolean): String {
         val mode = s.notificationContent
-        val attachment = when {
-            m.mmsPending -> "⬇ Multimedia message"
-            m.attachments.any { it.isImage } -> "📷 Photo"
-            m.attachments.any { it.isVideo } -> "🎬 Video"
-            m.attachments.any { it.isAudio } -> "🎵 Audio"
-            m.attachments.isNotEmpty() -> "📎 Attachment"
-            else -> null
-        }
+        val attachment = attachmentLabel(m)
         val text = when (mode) {
             NotificationContent.HIDDEN -> return "New message"
             NotificationContent.ORIGINAL -> m.body
@@ -578,6 +603,9 @@ class Notifier(
     }
 
     companion object {
+        private const val TAG = "Notifier"
+        /** Draws notifications, so a notification's picture is shared with it. */
+        private const val SYSTEM_UI = "com.android.systemui"
         const val CHANNEL_MESSAGES = "messages"
         const val CHANNEL_FAILURES = "failures"
         const val CHANNEL_CONNECTION = "connection_quiet"

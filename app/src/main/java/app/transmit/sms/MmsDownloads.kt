@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Telephony
+import android.telephony.SmsManager
 import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.work.Constraints
@@ -75,23 +76,30 @@ internal class MmsDownloads(private val context: Context, private val sims: SimC
         start(row.id, location, null, row.subId.takeIf { it >= 0 } ?: m.subId)
     }
 
-    /** Tells the MMSC the message for [transactionId] arrived, so it stops announcing it. */
-    fun acknowledge(notificationTransactionId: String?, retrieveTransactionId: String?, subId: Int) {
-        notificationTransactionId?.let { send(PduComposer.notifyResponse(it), "notifyresp", subId) }
-        retrieveTransactionId?.let { send(PduComposer.acknowledge(it), "ack", subId) }
-    }
-
-    private fun send(pdu: ByteArray, name: String, subId: Int) {
+    /**
+     * Tells the MMSC the downloaded message arrived, so it stops announcing it: one PDU ([MmsAck.choose]), sent to the
+     * MMSC, or to the message's [contentLocation] where the carrier asks for that (as AOSP Messaging does).
+     */
+    fun acknowledge(notificationTransactionId: String?, retrieveTransactionId: String?, contentLocation: String?, subId: Int) {
+        val ack = MmsAck.choose(notificationTransactionId, retrieveTransactionId) ?: run {
+            Log.w(TAG, "MMS not acknowledged: no transaction id")
+            return
+        }
+        val toLocation = contentLocation?.takeIf {
+            runCatching { sims.smsManager(subId).carrierConfigValues.getBoolean(SmsManager.MMS_CONFIG_NOTIFY_WAP_MMSC_ENABLED, false) }.getOrDefault(false)
+        }
         try {
-            val file = PduFiles.create(context, name)
-            file.writeBytes(pdu)
+            val file = PduFiles.create(context, ack.name)
+            file.writeBytes(ack.pdu())
             val contentUri = PduFiles.uri(context, file)
             PduFiles.grantToMmsService(context, contentUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             val intent = Intent(context, MmsStatusReceiver::class.java)
                 .setAction(MmsStatusReceiver.ACTION_ACK_SENT)
                 .putExtra(MmsStatusReceiver.EXTRA_FILE, file.absolutePath)
+                .putExtra(MmsStatusReceiver.EXTRA_ACK, ack.name)
             val pi = PendingIntent.getBroadcast(context, PduFiles.nextRequestCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
-            sims.smsManager(subId).sendMultimediaMessage(context, contentUri, null, null, pi)
+            sims.smsManager(subId).sendMultimediaMessage(context, contentUri, toLocation, null, pi)
+            Log.i(TAG, "MMS acknowledgement sent: ${ack.name}")
         } catch (e: Exception) {
             Log.w(TAG, "MMS acknowledgement failed", e)
         }
@@ -111,6 +119,32 @@ internal class MmsDownloads(private val context: Context, private val sims: SimC
                 .setInputData(workDataOf(MmsDownloadWorker.KEY_ID to id, MmsDownloadWorker.KEY_ATTEMPT to attempt + 1))
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork("mms-download-$id", ExistingWorkPolicy.REPLACE, request)
+        }
+    }
+}
+
+/**
+ * The one PDU that tells the MMSC a downloaded MMS arrived. Transmit downloads every MMS straight away (retries too)
+ * and never answers a notification with "deferred", so per OMA MMS and AOSP Messaging
+ * (`MmsUtils.insertDownloadedMessageAndSendResponse`) that's an M-NotifyResp.ind, status Retrieved, carrying the
+ * notification's transaction id. M-Acknowledge.ind (the M-Retrieve.conf's id) is for a deferred download; it's sent
+ * only when the notification's id is unknown. Android's MMS service sends neither itself. Sending both made one MMSC
+ * answer 404 to the second and retry it (real phone, 2026-12-05).
+ */
+internal sealed class MmsAck(val name: String, val transactionId: String) {
+    class NotifyResp(transactionId: String) : MmsAck("notifyresp", transactionId)
+    class Acknowledge(transactionId: String) : MmsAck("ack", transactionId)
+
+    fun pdu(): ByteArray = when (this) {
+        is NotifyResp -> PduComposer.notifyResponse(transactionId)
+        is Acknowledge -> PduComposer.acknowledge(transactionId)
+    }
+
+    companion object {
+        fun choose(notificationTransactionId: String?, retrieveTransactionId: String?): MmsAck? = when {
+            !notificationTransactionId.isNullOrBlank() -> NotifyResp(notificationTransactionId)
+            !retrieveTransactionId.isNullOrBlank() -> Acknowledge(retrieveTransactionId)
+            else -> null
         }
     }
 }

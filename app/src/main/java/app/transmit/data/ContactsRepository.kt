@@ -10,6 +10,7 @@ import android.os.Looper
 import android.provider.ContactsContract
 import android.telephony.PhoneNumberUtils
 import app.transmit.messaging.PhoneNumbers
+import app.transmit.messaging.RcsAddresses
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -112,7 +113,8 @@ class ContactsRepository(private val context: Context, private val fixedNames: M
         fixedNames?.let { names -> return ContactInfo(address, names.entries.firstOrNull { PhoneNumbers.matchKey(it.key) == key }?.value, null, null) }
         cache[key]?.let { return it }
         observeIfNeeded()
-        val found = if (!canRead() || address.isBlank()) {
+        // An RCS stand-in address is no one's number: the address book could only match it by chance.
+        val found = if (!canRead() || address.isBlank() || RcsAddresses.isStandIn(address)) {
             ContactInfo(address, null, null, null)
         } else {
             runCatching {

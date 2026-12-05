@@ -29,7 +29,9 @@ object PhoneNumbers {
         return n.trimStart('+').length in 1..6
     }
 
+    /** [address] as shown: a phone number formatted, Google Messages' RCS stand-ins named ([RcsAddresses.label]). */
     fun format(address: String, countryIso: String = Locale.getDefault().country): String {
+        RcsAddresses.label(address)?.let { return it }
         if (address.any { it.isLetter() } || address.contains('@')) return address
         return PhoneNumberUtils.formatNumber(address, countryIso.ifBlank { "US" }) ?: address
     }

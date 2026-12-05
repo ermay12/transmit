@@ -38,14 +38,17 @@ internal class SmsIncoming(
         val address = first.displayOriginatingAddress ?: first.originatingAddress ?: return null
         val body = parts.joinToString("") { it.displayMessageBody ?: it.messageBody.orEmpty() }
         val threadId = runCatching { Telephony.Threads.getOrCreateThreadId(context, address) }.getOrNull()
+        val now = System.currentTimeMillis()
         val values = ContentValues().apply {
             put(Telephony.Sms.ADDRESS, address)
             put(Telephony.Sms.BODY, body)
-            put(Telephony.Sms.DATE, System.currentTimeMillis())
+            put(Telephony.Sms.DATE, now)
             put(Telephony.Sms.DATE_SENT, first.timestampMillis)
             put(Telephony.Sms.READ, 0)
             put(Telephony.Sms.SEEN, 0)
             put(Telephony.Sms.TYPE, SmsMapping.SMS_INBOX)
+            // Some phones' stores default this to -1 (seen on a Pixel), which would read as an error.
+            put(Telephony.Sms.ERROR_CODE, 0)
             put(Telephony.Sms.PROTOCOL, first.protocolIdentifier)
             put(Telephony.Sms.REPLY_PATH_PRESENT, if (first.isReplyPathPresent) 1 else 0)
             first.serviceCenterAddress?.let { put(Telephony.Sms.SERVICE_CENTER, it) }
@@ -58,7 +61,7 @@ internal class SmsIncoming(
         val id = ContentUris.parseId(uri)
         val thread = threadId ?: inbox.query(uri, arrayOf(Telephony.Sms.THREAD_ID), null, null, null)?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
             ?: return null
-        return Stored(thread, SmsMapping.smsKey(id))
+        return Stored(thread, SmsMapping.smsKey(id, now))
     }
 
     /** An MMS was announced (M-Notification.ind): it's stored as "downloading" and downloaded. */
@@ -105,11 +108,14 @@ internal class SmsIncoming(
         others.learned?.let(sims::learnOwnNumber)
         val threadId = others.addresses.takeIf { it.isNotEmpty() }?.let { runCatching { inbox.threadIdOf(it) }.getOrNull() }
             ?: mmsStore.threadIdOf(notificationUri)
+        // Read before the notification row goes.
         val notified = transactionId ?: inbox.transactionIdOf(rowId)
-        val uri = mmsStore.insertRetrieved(pdu, threadId, subId, System.currentTimeMillis() / 1000)
+        val contentLocation = location ?: inbox.mmsRow(rowId)?.contentLocation
+        val received = System.currentTimeMillis() / 1000
+        val uri = mmsStore.insertRetrieved(pdu, threadId, subId, received)
         mmsStore.delete(notificationUri)
-        downloads.acknowledge(notified, pdu.transactionId, subId)
-        onNew(threadId, SmsMapping.mmsKey(ContentUris.parseId(uri)))
+        downloads.acknowledge(notified, pdu.transactionId, contentLocation, subId)
+        onNew(threadId, SmsMapping.mmsKey(ContentUris.parseId(uri), received))
     }
 
     private companion object {

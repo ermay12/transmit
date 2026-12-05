@@ -16,6 +16,7 @@ import app.transmit.messaging.Conversation
 import app.transmit.messaging.Inbox
 import app.transmit.messaging.Message
 import app.transmit.messaging.PhoneNumbers
+import app.transmit.messaging.RcsAddresses
 import app.transmit.messaging.Reactions
 import app.transmit.messaging.TransportException
 import app.transmit.notify.ConversationShortcuts
@@ -39,7 +40,9 @@ import java.util.concurrent.ConcurrentHashMap
  * role there's nothing to read, and writing would be refused.
  *
  * Google Messages keeps 1:1 RCS in the MMS store too, as text-only rows (`ct_t=text/plain`, text in the part table);
- * they show as ordinary texts ([SmsMapping.isRcsMirror]).
+ * they show as ordinary texts ([SmsMapping.isRcsMirror]). Its RCS groups and business chats are there too, under a
+ * stand-in address ([RcsAddresses]): they show with their people (or the business) read from their messages'
+ * addresses, can't be answered ([readOnly]), and one kept as two threads shows as one ([SmsMapping.mergedThreads]).
  */
 internal class SmsInbox(
     private val context: Context,
@@ -72,41 +75,51 @@ internal class SmsInbox(
         val blocked = blockedKeys()
         class ThreadRow(val id: Long, val recipients: List<String>, val date: Long, val count: Int, val snippet: String, val read: Boolean, val attachment: Boolean)
         val threads = ArrayList<ThreadRow>()
+        // Every conversation's recipients, to find one kept as several threads; cheap next to the rest.
+        val all = ArrayList<Pair<Long, List<String>>>()
         val projection = arrayOf(
             Telephony.Threads._ID, Telephony.Threads.DATE, Telephony.Threads.MESSAGE_COUNT, Telephony.Threads.RECIPIENT_IDS,
             Telephony.Threads.SNIPPET, Telephony.Threads.SNIPPET_CHARSET, Telephony.Threads.READ, Telephony.Threads.HAS_ATTACHMENT,
         )
-        // The provider ignores LIMIT here, so reading stops instead.
+        // The provider ignores LIMIT here, so past the limit only ids and recipients are read.
         query(SIMPLE_THREADS, projection, null, null, "${Telephony.Threads.DATE} DESC")?.use { c ->
-            while (threads.size < limit && c.moveToNext()) {
+            while (c.moveToNext()) {
+                val id = c.long(Telephony.Threads._ID)
                 val recipients = addressesOf(c.str(Telephony.Threads.RECIPIENT_IDS))
-                if (recipients.isEmpty()) continue
+                all += id to recipients
+                if (threads.size >= limit || recipients.isEmpty()) continue
                 // A blocked person's conversation stays hidden (Android drops what they send now).
                 if (recipients.size == 1 && PhoneNumbers.matchKey(recipients.single()) in blocked) continue
                 threads += ThreadRow(
-                    c.long(Telephony.Threads._ID), recipients, c.long(Telephony.Threads.DATE), c.int(Telephony.Threads.MESSAGE_COUNT),
+                    id, recipients, c.long(Telephony.Threads.DATE), c.int(Telephony.Threads.MESSAGE_COUNT),
                     SmsMapping.subject(c.str(Telephony.Threads.SNIPPET), c.int(Telephony.Threads.SNIPPET_CHARSET)).orEmpty(),
                     c.int(Telephony.Threads.READ) != 0, c.int(Telephony.Threads.HAS_ATTACHMENT) == 1,
                 )
             }
         }
+        val merged = SmsMapping.mergedThreads(all).also { mergedCache = it }
         if (threads.isEmpty()) return@withContext emptyList()
         val bulk = latestMessages(threads.map { it.id }.takeIf { limit != Int.MAX_VALUE })
-        threads.mapNotNull { t ->
+        // One conversation kept as several threads shows once, under its oldest thread's id.
+        threads.groupBy { merged[it.id]?.first() ?: it.id }.mapNotNull { (threadId, rows) ->
             // The newest message itself, so the preview and its key are the same message's (Inbox contract).
-            val latest = bulk?.get(t.id) ?: latestOf(t.id)
-            if (latest == null && t.count == 0) return@mapNotNull null // a conversation started but never written in
+            val latest = rows.mapNotNull { bulk?.get(it.id) ?: latestOf(it.id) }.maxByOrNull { it.date }
+            val count = rows.sumOf { it.count }
+            if (latest == null && count == 0) return@mapNotNull null // a conversation started but never written in
+            val newest = rows.maxBy { it.date }
+            val readOnly = SmsMapping.readOnly(newest.recipients)
             Conversation(
-                threadId = t.id,
-                recipients = t.recipients,
-                snippet = latest?.text ?: t.snippet,
+                threadId = threadId,
+                recipients = if (readOnly) standInPeople(threadId, newest.recipients, latest?.key) else newest.recipients,
+                snippet = latest?.text ?: newest.snippet,
                 snippetKey = latest?.key,
                 snippetOutgoing = latest?.outgoing ?: false,
                 snippetStatus = latest?.status,
-                date = latest?.date ?: t.date,
-                unread = !t.read,
-                messageCount = t.count,
-                hasAttachment = t.attachment || latest?.media == true,
+                date = latest?.date ?: newest.date,
+                unread = rows.any { !it.read },
+                messageCount = count,
+                hasAttachment = rows.any { it.attachment } || latest?.media == true,
+                readOnly = readOnly,
             )
         }.sortedByDescending { it.date }
     }
@@ -117,23 +130,23 @@ internal class SmsInbox(
      * left out, for [latestOf]. Null when the provider doesn't take the query.
      */
     private fun latestMessages(threadIds: List<Long>?): Map<Long, Latest>? {
-        class Row(val threadId: Long, val date: Long, val id: Long, val mms: Boolean, val body: String, val type: Int, val box: Int, val status: Int, val pending: Boolean)
-        // The union gives MMS dates in seconds as "date"; "normalized_date" is milliseconds for both. Android 16 leaves
-        // out "transport_type", so MMS rows are told by their message type.
+        class Row(val threadId: Long, val date: Long, val stored: Long, val id: Long, val mms: Boolean, val body: String, val type: Int, val box: Int, val status: Int, val pending: Boolean)
+        // The union gives MMS dates in seconds as "date" (as stored, for the key); "normalized_date" is milliseconds
+        // for both. Android 16 leaves out "transport_type", so MMS rows are told by their message type.
         val projection = arrayOf(
-            Telephony.Sms.THREAD_ID, "normalized_date", Telephony.Sms._ID, Telephony.Sms.BODY, Telephony.Sms.TYPE,
+            Telephony.Sms.THREAD_ID, "normalized_date", Telephony.Sms.DATE, Telephony.Sms._ID, Telephony.Sms.BODY, Telephony.Sms.TYPE,
             Telephony.Sms.STATUS, Telephony.Mms.MESSAGE_BOX, Telephony.Mms.MESSAGE_TYPE,
         )
         val selection = threadIds?.let { "${Telephony.Sms.THREAD_ID} IN (${it.joinToString(",")})" }
         val rows = HashMap<Long, Row>()
         val cursor = query(Telephony.MmsSms.CONTENT_CONVERSATIONS_URI, projection, selection, null, null) ?: return null
         cursor.use { c ->
-            if (c.getColumnIndex("normalized_date") < 0) return null
+            if (c.getColumnIndex("normalized_date") < 0 || c.getColumnIndex(Telephony.Sms.DATE) < 0) return null
             while (c.moveToNext()) {
                 val mType = c.int(Telephony.Mms.MESSAGE_TYPE)
                 val mms = mType != 0
                 val row = Row(
-                    c.long(Telephony.Sms.THREAD_ID), c.long("normalized_date"), c.long(Telephony.Sms._ID), mms,
+                    c.long(Telephony.Sms.THREAD_ID), c.long("normalized_date"), c.long(Telephony.Sms.DATE), c.long(Telephony.Sms._ID), mms,
                     c.str(Telephony.Sms.BODY).orEmpty(), c.int(Telephony.Sms.TYPE), c.int(Telephony.Mms.MESSAGE_BOX),
                     c.int(Telephony.Sms.STATUS), mms && mType == SmsMapping.MMS_TYPE_NOTIFICATION,
                 )
@@ -152,7 +165,7 @@ internal class SmsInbox(
             val outgoing = if (r.mms) r.box != SmsMapping.MMS_INBOX else r.type != SmsMapping.SMS_INBOX
             val status = if (!outgoing) null else if (r.mms) SmsMapping.mmsStatus(r.box) else SmsMapping.smsStatus(r.type, r.status)
             out[threadId] = Latest(
-                r.date, if (r.mms) SmsMapping.mmsKey(r.id) else SmsMapping.smsKey(r.id),
+                r.date, if (r.mms) SmsMapping.mmsKey(r.id, r.stored) else SmsMapping.smsKey(r.id, r.stored),
                 SmsMapping.snippet(body, media, r.pending), outgoing, media.isNotEmpty(), status,
             )
         }
@@ -169,11 +182,23 @@ internal class SmsInbox(
 
     override suspend fun groupPhotoForThread(threadId: Long): Uri? = null
 
+    /** The people as shown: an RCS group's numbers, or a business's agent, rather than their stand-in ([standInPeople]). */
     override suspend fun recipientsForThread(threadId: Long): List<String> = withContext(Dispatchers.IO) {
         if (!active()) return@withContext emptyList()
-        recipientsOf(threadId)
+        val raw = recipientsOf(threadId)
+        if (!SmsMapping.readOnly(raw)) return@withContext raw
+        val id = primaryOf(threadId)
+        standIns[id]?.second ?: standInPeople(id, raw, latestKey = null)
     }
 
+    override suspend fun readOnly(threadId: Long): Boolean = withContext(Dispatchers.IO) {
+        active() && readOnlyThread(threadId)
+    }
+
+    /** An RCS group or business chat ([RcsAddresses]): SMS can't reach it, so nothing is sent there. */
+    fun readOnlyThread(threadId: Long): Boolean = SmsMapping.readOnly(recipientsOf(threadId))
+
+    /** The conversation's recipients as stored: for an RCS group or business chat, its stand-in address. */
     fun recipientsOf(threadId: Long): List<String> =
         query(SIMPLE_THREADS, arrayOf(Telephony.Threads.RECIPIENT_IDS), "${Telephony.Threads._ID}=?", arrayOf(threadId.toString()), null)?.use { c ->
             if (c.moveToFirst()) addressesOf(c.getString(0)) else emptyList()
@@ -210,8 +235,10 @@ internal class SmsInbox(
     override suspend fun message(key: String): Message? = withContext(Dispatchers.IO) {
         if (!active()) return@withContext null
         val (mms, id) = SmsMapping.parseKey(key) ?: return@withContext null
-        if (mms) queryMms("${Telephony.Mms._ID}=?", arrayOf(id.toString()), null).firstOrNull()
+        val m = if (mms) queryMms("${Telephony.Mms._ID}=?", arrayOf(id.toString()), null).firstOrNull()
         else querySms("${Telephony.Sms._ID}=?", arrayOf(id.toString()), null).firstOrNull()
+        // A row that reused a deleted one's id is another message.
+        m?.takeIf { it.key == key }
     }
 
     /** All of a conversation is in the store; there is nothing older to ask for. */
@@ -224,14 +251,14 @@ internal class SmsInbox(
 
     override suspend fun unreadIncoming(threadId: Long, limit: Int): List<Message> = withContext(Dispatchers.IO) {
         if (!active()) return@withContext emptyList()
-        val args = arrayOf(threadId.toString())
+        val ids = threadsOf(threadId)
         val sms = querySms(
-            "${Telephony.Sms.THREAD_ID}=? AND ${Telephony.Sms.READ}=0 AND ${Telephony.Sms.TYPE}=${SmsMapping.SMS_INBOX}",
-            args, "${Telephony.Sms.DATE} DESC LIMIT $limit",
+            "${inThreads(Telephony.Sms.THREAD_ID, ids)} AND ${Telephony.Sms.READ}=0 AND ${Telephony.Sms.TYPE}=${SmsMapping.SMS_INBOX}",
+            null, "${Telephony.Sms.DATE} DESC LIMIT $limit",
         )
         val mms = queryMms(
-            "${Telephony.Mms.THREAD_ID}=? AND ${Telephony.Mms.READ}=0 AND ${Telephony.Mms.MESSAGE_BOX}=${SmsMapping.MMS_INBOX}",
-            args, "${Telephony.Mms.DATE} DESC LIMIT $limit",
+            "${inThreads(Telephony.Mms.THREAD_ID, ids)} AND ${Telephony.Mms.READ}=0 AND ${Telephony.Mms.MESSAGE_BOX}=${SmsMapping.MMS_INBOX}",
+            null, "${Telephony.Mms.DATE} DESC LIMIT $limit",
         )
         (sms + mms).sortedWith(compareBy<Message> { it.date }.thenBy { it.id }).takeLast(limit)
     }
@@ -243,29 +270,33 @@ internal class SmsInbox(
             ?.use { c -> while (c.moveToNext()) ids += c.getLong(0) }
         query(Telephony.Mms.CONTENT_URI, arrayOf(Telephony.Mms.THREAD_ID), "${Telephony.Mms.READ}=0 AND ${Telephony.Mms.MESSAGE_BOX}=${SmsMapping.MMS_INBOX}", null, null)
             ?.use { c -> while (c.moveToNext()) ids += c.getLong(0) }
-        ids
+        ids.mapTo(HashSet()) { primaryOf(it) }
     }
 
-    /** Newest first: [limit] SMS and MMS (before [beforeMs]), merged, with tapback texts tallied onto their targets. */
+    /**
+     * Newest first: [limit] SMS and MMS (before [beforeMs]), merged, with tapback texts tallied onto their targets. A
+     * conversation kept as several threads reads them all, its messages under the conversation's id.
+     */
     fun load(threadId: Long, limit: Int, beforeMs: Long?): List<Message> {
-        val args = arrayOf(threadId.toString())
+        val ids = threadsOf(threadId)
         val smsSel = buildString {
-            append("${Telephony.Sms.THREAD_ID}=? AND ${Telephony.Sms.TYPE}!=${SmsMapping.SMS_DRAFT}")
+            append("${inThreads(Telephony.Sms.THREAD_ID, ids)} AND ${Telephony.Sms.TYPE}!=${SmsMapping.SMS_DRAFT}")
             if (beforeMs != null && beforeMs != Long.MAX_VALUE) append(" AND ${Telephony.Sms.DATE}<$beforeMs")
         }
         val mmsSel = buildString {
-            append("${Telephony.Mms.THREAD_ID}=? AND ${Telephony.Mms.MESSAGE_BOX}!=${SmsMapping.MMS_DRAFTS}")
+            append("${inThreads(Telephony.Mms.THREAD_ID, ids)} AND ${Telephony.Mms.MESSAGE_BOX}!=${SmsMapping.MMS_DRAFTS}")
             // Seconds as stored; a row some app wrote in milliseconds too (SmsMapping.millis).
             if (beforeMs != null && beforeMs != Long.MAX_VALUE) {
                 append(" AND (${Telephony.Mms.DATE}<${(beforeMs + 999) / 1000} OR (${Telephony.Mms.DATE}>100000000000 AND ${Telephony.Mms.DATE}<$beforeMs))")
             }
         }
-        val sms = querySms(smsSel, args, "${Telephony.Sms.DATE} DESC LIMIT $limit")
-        val mms = queryMms(mmsSel, args, "${Telephony.Mms.DATE} DESC LIMIT $limit")
+        val sms = querySms(smsSel, null, "${Telephony.Sms.DATE} DESC LIMIT $limit")
+        val mms = queryMms(mmsSel, null, "${Telephony.Mms.DATE} DESC LIMIT $limit")
         val merged = (sms + mms)
             .filter { beforeMs == null || it.date < beforeMs }
             .sortedWith(compareByDescending<Message> { it.date }.thenByDescending { it.id })
             .take(limit)
+            .map { if (it.threadId != ids.first()) it.copy(threadId = ids.first()) else it }
         return SmsMapping.withTapbacks(merged)
     }
 
@@ -324,7 +355,7 @@ internal class SmsInbox(
             val addrs = sole[r.threadId]?.let { listOf(AddrRow(it, if (outgoing) MmsAddrType.TO else MmsAddrType.FROM)) }
                 ?: addresses(r.id, r.date, cache = !r.pending)
             SmsMapping.mms(r, parts[r.id].orEmpty(), addrs, own) { p ->
-                Attachment(p.id, ContentUris.withAppendedId(PART_URI, p.id), p.contentType.lowercase(), p.name)
+                Attachment(p.id, ContentUris.withAppendedId(PART_URI, p.id), p.contentType.lowercase(), p.name, onDevice = true)
             }
         }
     }
@@ -386,15 +417,75 @@ internal class SmsInbox(
         resolver.openInputStream(ContentUris.withAppendedId(PART_URI, partId))?.use { PduText.decode(it.readBytes(), charset) }
     }.getOrNull()
 
-    /** The other person in each one-to-one conversation among [threadIds]; groups are left out. */
+    /**
+     * The other person in each one-to-one conversation among [threadIds]. Groups are left out, and so are RCS groups and
+     * business chats, whose one recipient is a stand-in: their messages' own addresses say who sent them.
+     */
     private fun soleRecipients(threadIds: Set<Long>): Map<Long, String> {
         val out = HashMap<Long, String>()
         val sel = "${Telephony.Threads._ID} IN (${threadIds.joinToString(",")})"
         query(SIMPLE_THREADS, arrayOf(Telephony.Threads._ID, Telephony.Threads.RECIPIENT_IDS), sel, null, null)?.use { c ->
-            while (c.moveToNext()) addressesOf(c.getString(1)).singleOrNull()?.let { out[c.getLong(0)] = it }
+            while (c.moveToNext()) {
+                addressesOf(c.getString(1)).singleOrNull()?.takeUnless(RcsAddresses::isStandIn)?.let { out[c.getLong(0)] = it }
+            }
         }
         return out
     }
+
+    // ---- RCS groups and business chats (RcsAddresses) ---------------------------------------------
+
+    /** The people shown for a stand-in conversation, by conversation id, with the key of its newest message then. */
+    private val standIns = ConcurrentHashMap<Long, Pair<String?, List<String>>>()
+
+    /**
+     * Who stand-in conversation [threadId] (its [recipients] as stored) is with, read from its newest messages'
+     * addresses: an RCS group's people ([SmsMapping.rcsGroupPeople]; the stand-in, shown as "RCS group", if none are
+     * found), or a business's agent ([SmsMapping.businessAddress]). Kept until a newer message ([latestKey]) comes.
+     */
+    private fun standInPeople(threadId: Long, recipients: List<String>, latestKey: String?): List<String> {
+        standIns[threadId]?.let { (key, people) -> if (latestKey != null && key == latestKey) return people }
+        val standIn = recipients.first(RcsAddresses::isStandIn)
+        val messages = addrMessages(threadsOf(threadId))
+        val people = when (RcsAddresses.kind(standIn)) {
+            RcsAddresses.Kind.GROUP -> SmsMapping.rcsGroupPeople(messages, sims.ownNumbers()).ifEmpty { listOf(standIn) }
+            else -> listOf(SmsMapping.businessAddress(messages, standIn))
+        }
+        standIns[threadId] = latestKey to people
+        return people
+    }
+
+    /** The addresses of the newest few MMS of [threadIds]. */
+    private fun addrMessages(threadIds: List<Long>): List<SmsMapping.AddrMessage> {
+        class Row(val id: Long, val date: Long, val outgoing: Boolean)
+        val rows = ArrayList<Row>()
+        query(
+            Telephony.Mms.CONTENT_URI, arrayOf(Telephony.Mms._ID, Telephony.Mms.DATE, Telephony.Mms.MESSAGE_BOX),
+            "${inThreads(Telephony.Mms.THREAD_ID, threadIds)} AND ${Telephony.Mms.MESSAGE_BOX}!=${SmsMapping.MMS_DRAFTS}", null,
+            "${Telephony.Mms.DATE} DESC LIMIT $STAND_IN_SAMPLE",
+        )?.use { c -> while (c.moveToNext()) rows += Row(c.getLong(0), c.getLong(1), c.getInt(2) != SmsMapping.MMS_INBOX) }
+        return rows.map { SmsMapping.AddrMessage(it.outgoing, addresses(it.id, it.date, cache = true)) }
+    }
+
+    // ---- one conversation kept as several threads (SmsMapping.mergedThreads) ------------------------
+
+    /** Found again by every [conversations]; worked out here first when something else asks before that. */
+    @Volatile private var mergedCache: Map<Long, List<Long>>? = null
+
+    private fun mergedThreads(): Map<Long, List<Long>> = mergedCache ?: run {
+        val all = ArrayList<Pair<Long, List<String>>>()
+        query(SIMPLE_THREADS, arrayOf(Telephony.Threads._ID, Telephony.Threads.RECIPIENT_IDS), null, null, null)?.use { c ->
+            while (c.moveToNext()) all += c.getLong(0) to addressesOf(c.getString(1))
+        }
+        SmsMapping.mergedThreads(all).also { mergedCache = it }
+    }
+
+    /** [threadId]'s conversation as threads: just it, or all the threads of one kept as several, its own id first. */
+    fun threadsOf(threadId: Long): List<Long> = mergedThreads()[threadId] ?: listOf(threadId)
+
+    /** The id [threadId]'s conversation goes by: the lowest of its threads'. */
+    fun primaryOf(threadId: Long): Long = threadsOf(threadId).first()
+
+    private fun inThreads(column: String, ids: List<Long>) = "$column IN (${ids.joinToString(",")})"
 
     /** MMS addresses by message id, with the row's date to catch a reused id. A query per message adds up. */
     private val addressCache = ConcurrentHashMap<Long, Pair<Long, List<AddrRow>>>()
@@ -464,9 +555,9 @@ internal class SmsInbox(
             put(Telephony.Sms.READ, 1)
             put(Telephony.Sms.SEEN, 1)
         }
-        val args = arrayOf(threadId.toString())
-        runCatching { resolver.update(Telephony.Sms.CONTENT_URI, values, "${Telephony.Sms.THREAD_ID}=? AND (${Telephony.Sms.READ}=0 OR ${Telephony.Sms.SEEN}=0)", args) }
-        runCatching { resolver.update(Telephony.Mms.CONTENT_URI, values, "${Telephony.Mms.THREAD_ID}=? AND (${Telephony.Mms.READ}=0 OR ${Telephony.Mms.SEEN}=0)", args) }
+        val ids = threadsOf(threadId)
+        runCatching { resolver.update(Telephony.Sms.CONTENT_URI, values, "${inThreads(Telephony.Sms.THREAD_ID, ids)} AND (${Telephony.Sms.READ}=0 OR ${Telephony.Sms.SEEN}=0)", null) }
+        runCatching { resolver.update(Telephony.Mms.CONTENT_URI, values, "${inThreads(Telephony.Mms.THREAD_ID, ids)} AND (${Telephony.Mms.READ}=0 OR ${Telephony.Mms.SEEN}=0)", null) }
         Unit
     }
 
@@ -480,9 +571,13 @@ internal class SmsInbox(
 
     override suspend fun deleteThread(threadId: Long): Unit = withContext(Dispatchers.IO) {
         if (!active()) throw TransportException("Transmit isn't your texting app now")
-        runCatching { resolver.delete(ContentUris.withAppendedId(Telephony.Threads.CONTENT_URI, threadId), null, null) }
-            .onFailure { Log.w(TAG, "Delete conversation failed", it) }
-        ConversationShortcuts.remove(context, threadId)
+        val ids = threadsOf(threadId)
+        ids.forEach { id ->
+            runCatching { resolver.delete(ContentUris.withAppendedId(Telephony.Threads.CONTENT_URI, id), null, null) }
+                .onFailure { Log.w(TAG, "Delete conversation failed", it) }
+        }
+        mergedCache = null
+        ConversationShortcuts.remove(context, ids.first())
     }
 
     override suspend fun download(m: Message): Unit = withContext(Dispatchers.IO) {
@@ -508,6 +603,8 @@ internal class SmsInbox(
         private const val TAG = "SmsInbox"
         /** How far back a tapback's target is looked for; reactions are nearly always to recent messages. */
         private const val REACTION_WINDOW = 60
+        /** How many of a stand-in conversation's newest messages its people are read from. */
+        private const val STAND_IN_SAMPLE = 3
         val SIMPLE_THREADS: Uri = Telephony.Threads.CONTENT_URI.buildUpon().appendQueryParameter("simple", "true").build()
         val PART_URI: Uri = Uri.parse("content://mms/part")
     }
