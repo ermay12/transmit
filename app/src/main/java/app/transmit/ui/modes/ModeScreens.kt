@@ -191,13 +191,19 @@ object GoogleMessages {
     fun openLabel(installed: Boolean): Int = if (installed) R.string.rcs_open_messages else R.string.rcs_get_messages
 
     /**
-     * Opens Google Messages, which asks to be made the default SMS app; if it isn't installed, its Play listing. What
-     * opened, for analytics ("messages" or "play"), or null if nothing could.
+     * How Google Messages is opened: afresh at its main screen, where it asks to be made the default SMS app. Resuming
+     * it would show whatever it was on last (its settings, say), which doesn't ask (real phone, 2026-12-05).
+     */
+    const val LAUNCH_FLAGS = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+
+    /**
+     * Opens Google Messages at its main screen ([LAUNCH_FLAGS]), which asks to be made the default SMS app; if it isn't
+     * installed, its Play listing. What opened, for analytics ("messages" or "play"), or null if nothing could.
      */
     fun open(context: Context): String? {
         fun start(intent: Intent) = runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
         val launch = launchIntent(context)
-        if (launch != null && start(launch)) return "messages"
+        if (launch != null && start(launch.addFlags(LAUNCH_FLAGS))) return "messages"
         val listing = "details?id=${GoogleMessagesAlerts.PACKAGE}"
         return if (start(Intent(Intent.ACTION_VIEW, Uri.parse("market://$listing"))) ||
             start(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/$listing")))
