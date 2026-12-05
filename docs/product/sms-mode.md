@@ -194,3 +194,45 @@ Docs only, nothing deployed or sent to Play: `docs/launch/sms-permissions-declar
 
 - Uploading 1.1.0 to **any** Play track (internal, closed or production) puts it under the SMS permissions review, and Play publishes nothing else for the app until that review passes. So everything before submission is tested on sideloaded builds only (the emulator, or a phone with the owner's OK): no internal-track testing of 1.1.0. Ship any pending 1.0.x fix before 1.1.0 is uploaded (during the review, the only way out is a build without the SMS permissions: `launch-checklist.md` §12, step 14).
 - Mode rule 4 is explicit now: a stored RCS mode without a pairing stays RCS with today's Pair banner (`ModeRules.resolve` already does this).
+
+### Phase 2 (SMS transport), 2026-12-05
+
+Done (commits `163fb94`..`acc34d0`). SMS mode reads, sends and receives as the default SMS app.
+
+**Architecture** (`sms/`, beside `gm/`):
+- `SmsTransport` is the `Transport`: `Inbox` from `SmsInbox`, `Outbox` from `SmsSender`, an always-up `Link`, and `CAPABILITIES` (no replies, photomoji or phone-side archive; tapback text for reactions; Transmit downloads MMS). It's made once as `AppContainer.sms`, declared before `live` (starting in SMS mode reads it at once). Everything checks `SmsTransport.active()`, the role, cached half a second only while held.
+- Keys: `s<id>` for SMS, `m<id>` for MMS and for RCS that Google Messages mirrors into `content://mms` (ct_t text/plain), shown as plain text. Thread ids are the provider's.
+- `SmsMapping` holds the pure rules: rows to `Message`s, statuses, seconds-vs-ms dates, tapbacks into `Message.reactions` (`withTapbacks`), group-MMS people without the user (`others`, learning the user's number), and `SendPlan` (SMS / MMS / an SMS to each, within `MmsLimits`; emergency texts are always SMS).
+- Receiving (`SmsReceivers.kt`): `SmsDeliverReceiver` stores the SMS in `onReceive` itself, then alerts through `TransportEvents.incoming`, entering SMS mode first if the role came a moment ago. `MmsWapPushReceiver` stores the notification, downloads it (`MmsDownloads`, PDU files in `cacheDir/mms` via the `files` FileProvider), then stores the MMS, acknowledges it (NotifyResp + Acknowledge) and alerts. A failed download retries at 30 s, 2 min and 10 min (`MmsDownloadWorker`).
+- Sending: an outbox row first (so it shows and `prepare(key)` stores the translation), then `sendMultipartTextMessage` per SIM. `SmsStatusReceiver` and `MmsStatusReceiver` mark sent, delivered or failed. A failed SMS retries in place; a failed MMS is sent again as a copy keeping its translation. Delivery reports only with `settings.deliveryReports` (no UI yet).
+- At start in SMS mode (`SmsTransport.start`): rows left sending over 3 min are marked failed (with retry), pending MMS downloads resume, and old PDU files are swept.
+- Role loss: Android revokes the permissions and kills the process. Nothing writes, sends or notifies without the role, and the provider observer is released with the workspace.
+- Carry-over (`transport/ChatCarryOver.kt`, wired in `AppContainer.init`): the people of each chat with settings or a draft are noted while its transport can read them. Arriving in the other mode copies settings and names (the mode just left wins) and moves drafts, matched by `PhoneNumbers.matchKey`. Chats Google Messages hasn't listed yet are retried for 15 min.
+- Emergency (`messaging/EmergencyNumbers.kt`): `ChatViewModel.send` skips the AI step, and `SendPlan` sends SMS only.
+- `DefaultSmsAppReceiver` is exported now: the phone process only finds exported receivers, so before this the mode changed only on resume.
+
+**Verified on emulator-5554:**
+- The role grants all six permissions, and `WRITE_SMS` is allowed as an app op.
+- The inbox lists threads with names (PhoneLookup), unread dots and translated previews. A chat shows its history, and opening it marks it read.
+- An incoming SMS gives a provider row, a notification and a translation, including from a cold start after `am kill`.
+- Sending an SMS goes through. In airplane mode it shows "Not sent · Retry", and retrying after turning the radio back on worked.
+- An incoming `Loved “…”` shows as ❤️ on its target, with a reaction notification. Reacting sends `Liked “…”`, shown as mine.
+- `SENDTO smsto:a,b` opens a group chat. A blocked number's SMS is dropped and its chat hidden. Delete chat works.
+- Giving the role to Google Messages leaves Transmit with no crash and the Pair banner. Getting it back switches to SMS mode live.
+
+**Not verified:**
+- No MMS at all: the emulator's carrier config says MMS is off, so a group text went as one SMS each. MMS send, download, acknowledge and retry, group MMS, mirrored-RCS rows and pictures are covered only by unit tests. They need a real phone (with the owner's OK).
+- Not run: RespondViaMessage, the start-up recovery of stuck rows, the inline reply from a notification, an emergency send, and the second half of carry-over (it needs a pairing).
+
+**Known gaps:**
+- With no group MMS, an SMS to each shows one bubble per person.
+- The user's own number comes from the SIM or is learned from MMS. Until then, a group MMS from an unknown group lists everyone, the user included.
+- Settings' Google Messages row still says "Connecting…" in SMS mode.
+- No `sms_role_*` analytics.
+- MainActivity still routes on `settings.onboarded`.
+
+**Gotchas:**
+- Android doesn't deliver SMS to a force-stopped app, and a crash in `Application.onCreate` loses the SMS (the platform deletes it from the raw table). Keep start-up crash-free, and test cold starts with `am kill`, not `force-stop`.
+- The shell's `content query` doesn't show failed rows.
+- Debug builds' fake AI translates by prefixing "≈".
+- To reach the inbox on the emulator without pairing, write `onboarded=true` into `files/datastore/settings.preferences_pb` (run-as).
