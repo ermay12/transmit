@@ -16,6 +16,50 @@ Draft text for Play Console → Grow users → Store presence → **Main store l
 - **[Subscriptions policy](https://support.google.com/googleplay/android-developer/answer/9900533):** disclose "the frequency of your billing cycle, the automatic renewal terms" and how to cancel. The description says plans renew monthly until cancelled, and that the free week doesn't convert to a paid plan.
 - Prices are left out of the text: they differ by country and Play shows them. The plan allowance estimates ("around 3,000 translations a month") were left out too, while they were unapproved. The developer approved them with the rest of the app copy on 2026-11-19 (`docs/product/copy-review.md`), so they can be added if you want them here.
 
+## Proposed for 1.1.0 (SMS mode)
+
+**Proposed, not yet in Play Console.** Play requires the listing to describe the SMS function:
+
+- The [SMS policy](https://support.google.com/googleplay/android-developer/answer/9047303) allows SMS permissions only for core functionality, which the description should prominently document and promote.
+- Android's [default handler rules](https://developer.android.com/guide/topics/permissions/default-handlers): "Your app must make its core functionality clear in the Play Store description."
+
+The submitted description says "SMS/RCS text messages", but not that Transmit is a texting app. Change it when you submit 1.1.0, not before: 1.0.x can't be the default SMS app.
+
+The minimal changes to the submitted description:
+
+1. The first line says it's a texting app.
+2. "How it works" starts with making Transmit the default SMS app.
+3. A closing line for RCS users. The text now names Google Messages, so it says Transmit isn't made by Google (Impersonation policy).
+
+880 characters (checked by script):
+
+```text
+Transmit is a texting app that turns your everyday texts into language practice.
+
+Learning a new language requires lots of natural input and supervised output practice.  Finding opportunities to practice chatting is a major obstacle to fluency.
+
+This is no longer a problem with Transmit.
+
+How it works:
+Make Transmit your default SMS app. It sends and receives your SMS and MMS texts, and your friends' texts are automatically translated into the language you're learning. You respond in the language you're learning, with the app giving you feedback on your grammar and word choice. When you send your message, it gets translated back into your native language. Your friends never know that they're helping you learn a new language.
+
+Prefer RCS? Transmit can work with Google Messages instead, the way Messages for Web does. Transmit isn't made, endorsed or supported by Google.
+```
+
+No change needed:
+
+- **Title** ("Transmit: Learn by Texting") and **short description** ("Practice any language while texting your friends"): both already say texting.
+- **Category:** Communication fits a default SMS app even better.
+- **Screenshots:** they show chats from the demo, which look the same in both modes. Caption 2, "Your real texts, SMS and RCS", is still true. No screenshot of the role screen is needed.
+
+**Release notes** ("What's new", 500 characters max; 289). Privacy policy section 12 promises to mention the policy change:
+
+```text
+Transmit can now be your texting app. Make it your default SMS app and your texts show up translated right away, with no Google sign-in. Prefer RCS? Connect Google Messages, as before. Chats now translate every message you can see, newest first. The privacy policy is updated for SMS mode.
+```
+
+The [earlier draft](#earlier-draft) below predates SMS mode: its "Transmit works with Google Messages" and "What you need" parts are wrong for 1.1.0.
+
 ## App name (30 characters max)
 
 | Option | Characters | Notes |

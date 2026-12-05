@@ -123,7 +123,21 @@ These are the merged release manifest's permissions (`app/build/intermediates/me
 **Not requested, so no sensitive-permission declarations:** SMS, call log, location, photos and videos (`READ_MEDIA_*`), all-files access, `QUERY_ALL_PACKAGES`, exact alarms, accessibility, full-screen intent.
 
 - Transmit handles `sms:` and `mms:` links, and has the `APP_MESSAGING` category.
-- But it doesn't ask for the default-SMS role or any SMS permission, so the SMS and Call Log declaration doesn't apply.
+- But it doesn't ask for the default-SMS role or any SMS permission, so the SMS and Call Log declaration doesn't apply. **This changes in 1.1.0** (below).
+
+### From 1.1.0 (SMS mode, proposed)
+
+SMS mode (`docs/product/sms-mode.md`) makes Transmit the default SMS app through `RoleManager.ROLE_SMS`. The manifest adds:
+
+| Permission | Granted by | Play Console declaration? |
+| --- | --- | --- |
+| `SEND_SMS`, `RECEIVE_SMS`, `READ_SMS`, `RECEIVE_MMS`, `RECEIVE_WAP_PUSH` | The SMS role only. Never requested at runtime. | **Yes: SMS and Call Log permissions.** Answers, video script and rejection risks: `sms-permissions-declaration.md`. |
+| `READ_PHONE_STATE` | The SMS role | No form. Dual SIM (`sub_id`, the SIM label) and the carrier's MMS settings. Used on the phone only. |
+| `READ_CONTACTS`, `POST_NOTIFICATIONS` | The SMS role in SMS mode; a runtime prompt in Google Messages mode, as today | No form |
+
+- Still no call-log permissions. The spec also leaves out `WRITE_SMS` (the role gives write access) and `READ_PHONE_NUMBERS`, which the Nov 14–16 build had; check the merged manifest (`sms-permissions-declaration.md`, step 1).
+- The foreground service declaration doesn't change: the connection service runs only in Google Messages mode.
+- The content rating, target audience, ads and financial features answers don't change.
 
 ### Foreground service declaration: draft
 
@@ -151,6 +165,7 @@ These aren't form answers, but reviewers check them, and the forms above assume 
    - Put it on onboarding step 3, and on the "Turn on translation" sheet, right above **Start your free week** and **Use my own AI key**. Tapping either button is the consent. Suggested copy (Google's suggested pattern):
      > To translate, Transmit sends the text of your messages, and a few earlier ones from the same chat, to an AI service: OpenRouter for the free week and plans, or the provider you choose. It isn't stored on Transmit's server. Privacy policy
    - If sender names stay in the AI context, add "and the names of the people in the chat".
+   - **Since 1.0.8 this note shows only if the free week fails** (it starts on its own after pairing, with no step 3). For 1.1.0, where SMS texts go to the AI, put it back under Continue on "Make Transmit your texting app" and the Pair step (`sms-permissions-declaration.md`, rejection causes). Not built yet.
 3. **Say that subscriptions renew automatically.**
    - The [Subscriptions policy](https://support.google.com/googleplay/android-developer/answer/9900533) lists, as a violation, "Monthly subscriptions that do not inform users they will be automatically renewed and charged every month."
    - The Plans screen shows the price, "/month" and "Cancel anytime in Google Play" (`plans_cancel_anytime`), but not that the plan renews.
@@ -183,3 +198,24 @@ Play calls this section "Sign in details" now; the entry is named "Demo mode", a
 > OpenRouter key for reviewers: [REVIEW KEY]
 
 The review key (`transmit-review`) was created on 2026-11-21 in the Transmit Customers workspace: a $3 limit, no monthly reset and no expiry. It's in `~/.config/transmit/review-key.env`, and the text above with the key filled in is in `~/.config/transmit/app-access-text.txt`; neither is in the repo. A test translation through it worked, and the workspace guardrail refused a non-Gemma model. Watch its spending, and if it leaks, delete it and paste a new one.
+
+## Proposed for 1.1.0 (SMS mode)
+
+**Proposed, not yet in Play Console.** It replaces the text above in the same "Demo mode" entry (App content → App access → Sign in details → "Any other information required to access your app"). Paste it when you submit 1.1.0, not before: an App content edit joins whatever review is pending, and builds before 1.1.0 need the text above.
+
+What changed:
+
+- It leads with the SMS path, the core function the SMS declaration is about (`sms-permissions-declaration.md`).
+- The key comes first, not only "if the free week can't start": Play's Sign in details page says reviewers can't use free trials.
+- The demo stays as the fallback for review devices without a SIM.
+
+491 of the 500 characters with the key (checked by script, with a 73-character OpenRouter key):
+
+> No login needed. Pick your languages. On "Make Transmit your texting app" tap Continue and set Transmit as the default SMS app. Texts on the phone and new ones show translated. Reviewers can't use the free week: on "Turn on translation" (or Settings > Advanced) tap "Use my own AI key", choose OpenRouter, paste the key below, tap Save. No SIM? Long-press that heading for a demo inbox.
+>
+> OpenRouter key for reviewers: [REVIEW KEY]
+
+- The headings are draft copy. If "Make Transmit your texting app" or "Turn on translation" changes in the build, change them here before submitting.
+- Paste the same text in the SMS declaration's restricted-access step.
+- Keep the filled-in copy outside the repo, next to the current one (for example `~/.config/transmit/app-access-text-1.1.0.txt`).
+- If 1.1.0 is rejected and you ship a 1.0.x update instead, paste the earlier text back.

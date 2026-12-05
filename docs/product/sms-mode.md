@@ -131,3 +131,8 @@ Agents **never** touch the physical phones. Always set `ANDROID_SERIAL=emulator-
 ## Progress
 
 Agents append short notes here: what's done, what's next, gotchas.
+
+- **2026-12-04, Play compliance drafts** (docs only, nothing deployed or sent to Play): `docs/launch/sms-permissions-declaration.md` (form answers, demo video script, rejection causes); privacy policy, terms, Data safety, store listing and App access text updated as "proposed for 1.1.0"; submission steps in `launch-checklist.md` §12. For the build:
+  - Keep the manifest to this spec's list. The 7f94b97 manifest also had `WRITE_SMS` and `READ_PHONE_NUMBERS`; if either stays, tell the docs.
+  - Recommended: the AI note and Privacy policy link (`PrivacyNote(managedAiDisclosure())`) under Continue on "Make Transmit your texting app". Since 1.0.8 it shows only when the free week fails, and SMS text going to an AI is what the User Data policy's prominent disclosure covers.
+  - The App access text and the review instructions name "Make Transmit your texting app" and "Turn on translation", and the demo long-press on that heading. If any changes, update them.

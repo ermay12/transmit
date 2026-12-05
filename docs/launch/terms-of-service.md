@@ -8,6 +8,9 @@ show, highlighted.
 Facts come from docs/product/release-1.0.md, docs/product/copy-review.md (Plans screen), backend/API.md and
 backend/wrangler.jsonc on branch play-launch at 0da7c0f. Data practices live only in privacy-policy.md: link to it,
 don't repeat it. When these terms change, set a new effective date.
+From 1.1.0 (drafted 2026-12-04 on branch sms-mode, NOT DEPLOYED): SMS mode, where Transmit is the default SMS app.
+The short version and section 2 changed, so they no longer say Google Messages always stays the texting app. Set a new
+effective date and deploy with the privacy policy, before 1.1.0 is submitted (launch-checklist.md, 1.1.0).
 -->
 
 # Transmit terms of service
@@ -18,7 +21,7 @@ These terms are the agreement between you and me, Eric Maynard, for using Transm
 
 ## The short version
 
-- Transmit works with Google Messages on your phone, the way Messages for Web does. It isn't made by Google, and a change on Google's side can stop it working.
+- Transmit can be your phone's texting app, or work with Google Messages the way Messages for Web does. It isn't made by Google, and a change on Google's side can stop the Google Messages connection working.
 - You must be 18 or older to use it.
 - The free week is one per device and needs no card. It doesn't turn into a paid plan.
 - Plans are billed by Google Play every month until you cancel in Google Play.
@@ -33,11 +36,12 @@ In these terms, "Transmit" is the Android app. "Transmit's service" is the free 
 
 ## 2. What Transmit is
 
-Transmit is an Android app for language learners. It shows your Google Messages chats with AI translation and a tutor.
+Transmit is an Android texting app for language learners, with AI translation and a tutor.
 
-- Transmit links to Google Messages on your phone the same way Messages for Web does. Google Messages stays your phone's texting app: it still sends and receives your texts.
+- **SMS mode:** Transmit can be your phone's texting app. It then sends and receives your SMS and MMS texts through your mobile carrier.
+- **Google Messages mode:** Transmit can link to Google Messages on your phone instead, the same way Messages for Web does. Google Messages then stays your phone's texting app: it still sends and receives your texts.
 - Transmit is independent. It isn't affiliated with, endorsed or supported by Google. Google Messages is a trademark of Google LLC.
-- Transmit depends on Google Messages continuing to work with Messages for Web the way it does today, through the same unofficial connection. If Google changes that, Transmit can stop working, in part or completely, for a while or for good. I'll try to update Transmit when that happens, but I can't promise that it will keep working.
+- In Google Messages mode, Transmit depends on Google Messages continuing to work with Messages for Web the way it does today, through the same unofficial connection. If Google changes that, Transmit can stop working, in part or completely, for a while or for good. I'll try to update Transmit when that happens, but I can't promise that it will keep working.
 
 ## 3. Who can use Transmit
 
