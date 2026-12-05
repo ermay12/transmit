@@ -1,6 +1,6 @@
 **Approved by the developer on 2026-11-19: all copy in this file, as it stands at 1.0.0-beta6 (3e29e19).** Copy changed after that needs a new review.
 
-**Not yet reviewed (SMS mode, 1.1.0, 2026-12-05, branch `sms-mode`):** the new first run, the SMS inbox's banner, Turn on RCS and Connect Google Messages. Draft copy from `docs/product/sms-mode.md`. Connect Google Messages reuses the approved pairing-step lines (`onboarding_pair_body`, `onboarding_pair_sign_in`, `onboarding_pair_emoji`, `onboarding_pair_return`, `onboarding_pair_connect`), and Turn on RCS reuses `onboarding_pair_return` and `action_not_now`; only the strings below are new. Step 2's AI note (`onboarding_ai_note`) is built but hidden until the owner decides (`SHOW_AI_NOTE` in `OnboardingScreen.kt`).
+**Not yet reviewed (SMS mode, 1.1.0, 2026-12-05, branch `sms-mode`):** the new first run, the SMS inbox's banner, Turn on RCS and Connect Google Messages. Draft copy from `docs/product/sms-mode.md`. Connect Google Messages reuses the approved pairing-step lines (`onboarding_pair_sign_in`, `onboarding_pair_emoji`, `onboarding_pair_return`, `onboarding_pair_connect`), and Turn on RCS reuses `onboarding_pair_return` and `action_not_now`; only the strings below are new. Step 2's AI note (`onboarding_ai_note`) is built but hidden until the owner decides (`SHOW_AI_NOTE` in `OnboardingScreen.kt`).
 
 | Screen | String resource | English text |
 | --- | --- | --- |
@@ -10,21 +10,23 @@
 | Onboarding step 2: texting app (leads to the pairing step) | `onboarding_sms_rcs_instead` | Use RCS with Google Messages instead |
 | Onboarding step 2: texting app, under Continue (hidden for now; the privacy policy link follows) | `onboarding_ai_note` | Your texts are translated by AI · |
 | Onboarding step 2: texting app, while the free week starts | `onboarding_setting_up` | Turning on translation… |
-| SMS inbox banner (tappable, one sentence; wraps on narrow phones) | `rcs_banner` | You will miss RCS texts until you enable them |
+| SMS inbox banner (tappable, one sentence; may wrap to two lines, owner OK 2026-12-05) | `rcs_banner` | You will miss RCS texts until you enable them |
 | Settings in SMS mode (replaces the Google Messages row) | `rcs_title` | Turn on RCS |
 | Settings in SMS mode (the row's subtitle) | `rcs_banner` | You will miss RCS texts until you enable them |
 | Turn on RCS | `rcs_title` | Turn on RCS |
-| Turn on RCS (step 1, and the button, which opens Google Messages, or its Play listing if it isn't installed) | `rcs_open_messages` | Open Messages |
+| Turn on RCS (step 1, and the button, which opens Google Messages) | `rcs_open_messages` | Open Messages |
+| Turn on RCS (the button when Google Messages isn't installed; opens its Play listing) | `rcs_get_messages` | Get Google Messages |
 | Turn on RCS (step 2) | `rcs_step_default` | Set Messages as your default SMS app |
 | Turn on RCS (step 3) | `onboarding_pair_return` | Come back to Transmit |
 | Turn on RCS | `action_not_now` | Not now |
 | Connect Google Messages (SMS mode after another app became the default SMS app) | `connect_gm_title` | Connect Google Messages |
-| Connect Google Messages | `onboarding_pair_body` | You must connect Transmit to Google Messages to send and receive texts. |
+| Connect Google Messages (new body; RCS mode's Pair screen keeps `onboarding_pair_body`) | `connect_gm_body` | Connect Transmit to Google Messages to get all your texts, including RCS. |
 | Connect Google Messages | `onboarding_pair_sign_in` | Sign in to the Google account Google Messages uses |
 | Connect Google Messages | `onboarding_pair_emoji` | Tap the matching emoji in Google Messages |
 | Connect Google Messages | `onboarding_pair_return` | Come back to Transmit |
 | Connect Google Messages | `onboarding_pair_connect` | Connect |
 | Connect Google Messages (asks for the default-SMS-app role again) | `connect_gm_keep_sms` | Keep using SMS in Transmit |
+| Connect Google Messages (under the buttons while a pairing kept from before is tried; the inbox opens if it works) | `connect_gm_reconnecting` | Connecting to Google Messages… |
 
 **Needs review (1.0.0-beta7, 2026-11-20):** three new strings, each marked "(new in beta7)" below, and one removed:
 - `purchase_play_updating`: when Google Play says a plan is already owned, the app now restores; this shows only if nothing active is found. It replaces `purchase_already_owned` ("You already have this plan. Manage it in Google Play."), which an ended subscriber saw while Play's list was out of date. Wording from product.

@@ -48,6 +48,8 @@ class ModeResolver(
     private val store: ModeStore,
     private val roleHeld: () -> Boolean,
     private val gmPaired: () -> Boolean,
+    /** The pairing works: the phone answered on the current connection ([ModeRules.resolve]). */
+    private val gmConnected: () -> Boolean,
     /** Whether onboarding was finished, for [migrate]. */
     private val onboarded: suspend () -> Boolean,
 ) {
@@ -65,7 +67,7 @@ class ModeResolver(
     /** Re-reads the role and the pairing and applies the rules. Cheap: call it whenever something may have changed. */
     fun refresh(): AppMode = synchronized(lock) {
         val saved = store.mode
-        val mode = ModeRules.resolve(roleHeld(), gmPaired(), saved ?: TransportMode.NONE)
+        val mode = ModeRules.resolve(roleHeld(), gmPaired(), gmConnected(), saved ?: TransportMode.NONE)
         val keep = ModeRules.remembered(mode, saved ?: TransportMode.NONE)
         // Nothing stored and nothing to store leaves the install to [migrate].
         if (keep != (saved ?: TransportMode.NONE)) store.mode = keep

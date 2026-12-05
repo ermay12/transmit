@@ -15,9 +15,11 @@ class RootsTest {
 
     private var role = false
     private var paired = false
+    /** Whether the pairing works (the phone answered); a pairing does unless a test says otherwise. */
+    private var connected: Boolean? = null
     private var onboarded = false
 
-    private fun resolver(store: ModeStore) = ModeResolver(store, { role }, { paired }, { onboarded })
+    private fun resolver(store: ModeStore) = ModeResolver(store, { role }, { paired }, { connected ?: paired }, { onboarded })
 
     /** Opening the app: the resolver re-decides (MainActivity.onResume) and the root follows. */
     private fun open(modes: ModeResolver) = Roots.of(modes.refresh(), onboarded)
@@ -26,17 +28,21 @@ class RootsTest {
 
     @Test
     fun everyCombinationRoutesByTheRules() {
-        for (stored in TransportMode.entries) for (r in listOf(false, true)) for (p in listOf(false, true)) for (o in listOf(false, true)) {
-            val root = Roots.of(ModeRules.resolve(r, p, stored), o)
+        val bools = listOf(false, true)
+        for (stored in TransportMode.entries) for (r in bools) for (p in bools) for (k in bools) for (o in bools) {
+            // Connected without a pairing can't happen.
+            if (k && !p) continue
+            val root = Roots.of(ModeRules.resolve(r, p, k, stored), o)
             val expected = when {
-                // Ready to text: the inbox, or onboarding still to finish (the free week to start).
-                r || p -> if (o) Root.INBOX else Root.ONBOARDING
+                // Ready to text: the inbox, or onboarding still to finish (the free week to start). Leaving SMS mode,
+                // a pairing counts once it's connected.
+                r || (p && (k || stored != TransportMode.SMS)) -> if (o) Root.INBOX else Root.ONBOARDING
                 stored == TransportMode.SMS -> Root.CONNECT_GOOGLE_MESSAGES
                 stored == TransportMode.RCS -> if (o) Root.INBOX else Root.ONBOARDING
                 // Nothing stored: a new install, or an onboarded one waiting for its one-time migration (it becomes RCS).
                 else -> if (o) Root.INBOX else Root.ONBOARDING
             }
-            assertEquals("stored=$stored role=$r paired=$p onboarded=$o", expected, root)
+            assertEquals("stored=$stored role=$r paired=$p connected=$k onboarded=$o", expected, root)
         }
     }
 
@@ -141,15 +147,40 @@ class RootsTest {
         assertEquals(Root.INBOX, open(modes))
     }
 
-    /** An old Google Messages session that's still stored reconnects without asking: no Connect Google Messages. */
+    /**
+     * An old Google Messages session that's still stored reconnects without asking: Connect Google Messages shows while
+     * it connects, then the inbox opens by itself.
+     */
     @Test
-    fun aStoredPairingSkipsConnectGoogleMessages() {
+    fun aStoredPairingThatWorksReconnectsWithoutAsking() {
         val store = FakeStore(TransportMode.SMS)
         onboarded = true
         paired = true
-        role = false
-        assertEquals(Root.INBOX, open(resolver(store)))
+        connected = false
+        val modes = resolver(store)
+        assertEquals(Root.CONNECT_GOOGLE_MESSAGES, open(modes))
+        connected = true
+        assertEquals(Root.INBOX, open(modes))
         assertEquals(TransportMode.RCS, store.mode)
+    }
+
+    /** One that had expired: Connect Google Messages stays, with Keep using SMS, never the Disconnected inbox. */
+    @Test
+    fun aStoredPairingThatExpiredKeepsConnectGoogleMessages() {
+        val store = FakeStore(TransportMode.SMS)
+        onboarded = true
+        paired = true
+        connected = false
+        val modes = resolver(store)
+        assertEquals(Root.CONNECT_GOOGLE_MESSAGES, open(modes))
+        // The bridge was told the pairing ended, and dropped it.
+        paired = false
+        repeat(2) { assertEquals(Root.CONNECT_GOOGLE_MESSAGES, open(modes)) }
+        assertEquals(Root.CONNECT_GOOGLE_MESSAGES, Roots.of(resolver(store).state.value, onboarded))
+        assertEquals(TransportMode.SMS, store.mode)
+        role = true
+        assertEquals(Root.INBOX, open(modes))
+        assertTrue(Roots.rcsBanner(modes.state.value))
     }
 
     @Test

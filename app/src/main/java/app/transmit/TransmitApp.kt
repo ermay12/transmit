@@ -124,7 +124,9 @@ class AppContainer(val context: Context) {
         onReacted = events::reacted,
         onReadElsewhere = events::readElsewhere,
         isOnScreen = events::isOnScreen,
-        onLoggedOut = { reason -> notifier.notifyLoggedOut(reason) },
+        // Only in RCS mode: leaving SMS mode, an old pairing that turns out to have expired just leaves the user on
+        // Connect Google Messages, which already asks.
+        onLoggedOut = { reason -> if (modes.state.value == AppMode.RCS) notifier.notifyLoggedOut(reason) },
         clearWebSignIn = {
             // Only where the in-app sign-in was ever opened (QR pairing never loads a WebView); CookieManager wants the
             // main thread, and throws while the WebView package is updating.
@@ -138,7 +140,7 @@ class AppContainer(val context: Context) {
      * Re-decided on every resume (MainActivity), when the default SMS app changes and when the pairing does.
      */
     val modes = ModeResolver(
-        PrefsModeStore(context), roleHeld = { SmsRole.held(context) }, gmPaired = { bridge.isPaired },
+        PrefsModeStore(context), roleHeld = { SmsRole.held(context) }, gmPaired = { bridge.isPaired }, gmConnected = { bridge.isLinked },
         onboarded = { settings.current().onboarded },
     )
     /** The mode's user property and events: the role lost, the trip to Google Messages from Turn on RCS. */

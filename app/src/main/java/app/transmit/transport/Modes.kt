@@ -36,10 +36,15 @@ object ModeRules {
      * In order: holding the SMS role means SMS mode; else a Google Messages pairing means RCS mode; else a user who was
      * in SMS mode is asked to connect Google Messages; else a user who was in RCS mode stays there (unpaired or logged
      * out since, the inbox offers pairing again, as before SMS mode existed); else onboarding.
+     *
+     * A user leaving SMS mode is in RCS mode only once Google Messages is [gmConnected] (the phone answered), not
+     * merely [gmPaired]: a pairing kept from before SMS mode can turn out to have expired, and then RCS mode's
+     * Disconnected inbox has no way back to SMS. Until then they stay on Connect Google Messages, which reconnects a
+     * pairing that still works by itself.
      */
-    fun resolve(roleHeld: Boolean, gmPaired: Boolean, stored: TransportMode): AppMode = when {
+    fun resolve(roleHeld: Boolean, gmPaired: Boolean, gmConnected: Boolean, stored: TransportMode): AppMode = when {
         roleHeld -> AppMode.SMS
-        gmPaired -> AppMode.RCS
+        gmPaired && (gmConnected || stored != TransportMode.SMS) -> AppMode.RCS
         stored == TransportMode.SMS -> AppMode.CONNECT_GOOGLE_MESSAGES
         stored == TransportMode.RCS -> AppMode.RCS
         else -> AppMode.ONBOARDING

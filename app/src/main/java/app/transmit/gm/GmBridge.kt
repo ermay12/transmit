@@ -131,6 +131,14 @@ class GmBridge(
     val isPaired get() = secrets.has(AUTH_KEY)
 
     /**
+     * The phone answered on the current connection: a working session, not just a stored pairing (which can turn out
+     * to have expired). The mode rules wait for this before a user leaving SMS mode is in RCS mode for good.
+     */
+    val isLinked get() = linked && client != null
+
+    @Volatile private var linked = false
+
+    /**
      * False until the phone's conversation list first arrives in this process. Until then an empty
      * cache means "still loading", not "no conversations": right after pairing that can take a while.
      */
@@ -202,6 +210,7 @@ class GmBridge(
                 if (_state.value is BridgeState.Pairing) return@withLock
                 val c = client ?: return@withLock
                 client = null
+                linked = false
                 c.close()
                 _state.value = if (isPaired) BridgeState.Connecting else BridgeState.Unpaired
             }
@@ -209,6 +218,7 @@ class GmBridge(
     }
 
     private suspend fun connect(auth: GmAuth) {
+        linked = false
         _state.value = BridgeState.Connecting
         missedAfter = newestCachedMs()
         val c = newClient(auth)
@@ -245,6 +255,7 @@ class GmBridge(
         val previous = client.takeIf { differentPhone && (_state.value as? BridgeState.Pairing)?.google == true }
         if (!differentPhone) askedPhones = emptySet()
         pairingJob?.cancel()
+        linked = false
         // At once, so the caller can start BridgeService, and a different phone's request drops the old emoji.
         _state.value = BridgeState.Pairing(google = true)
         pairingJob = scope.launch {
@@ -307,6 +318,7 @@ class GmBridge(
         runCatching { c?.unpair() }.onFailure { Log.w(TAG, "Unpair request failed", it) }
         c?.close()
         client = null
+        linked = false
         forget()
         _state.value = BridgeState.Unpaired
     }
@@ -323,6 +335,7 @@ class GmBridge(
     }
 
     private suspend fun loggedOut(reason: String) {
+        linked = false
         client?.close()
         client = null
         secrets.put(AUTH_KEY, null)
@@ -391,6 +404,8 @@ class GmBridge(
                 _state.value = BridgeState.Connecting
             }
             GmEvent.Ready -> {
+                // Before the state changes: the mode is re-decided when it does.
+                linked = true
                 _state.update { (it as? BridgeState.Connected)?.copy(trouble = null) ?: BridgeState.Connected() }
                 scope.launch { initialSync() }
             }

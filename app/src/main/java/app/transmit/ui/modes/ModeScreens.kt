@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,14 +35,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.transmit.R
 import app.transmit.app
+import app.transmit.gm.BridgeState
 import app.transmit.ui.GoogleMessagesAlerts
 import app.transmit.ui.onboarding.Instruction
 import app.transmit.ui.onboarding.Title
@@ -56,8 +64,12 @@ import app.transmit.ui.onboarding.Title
 @Composable
 fun ConnectGoogleMessagesScreen(onConnect: () -> Unit) {
     val requestRole = rememberSmsRoleRequest(from = "connect")
+    val bridge = LocalContext.current.app.container.bridge
+    val state by bridge.state.collectAsStateWithLifecycle()
+    // A pairing kept from before is being tried: if it still works, the inbox opens by itself.
+    val reconnecting = bridge.isPaired && (state is BridgeState.Connecting || state is BridgeState.Connected)
     Centered {
-        Title(stringResource(R.string.connect_gm_title), stringResource(R.string.onboarding_pair_body))
+        Title(stringResource(R.string.connect_gm_title), stringResource(R.string.connect_gm_body))
         Instruction(1, stringResource(R.string.onboarding_pair_sign_in))
         Instruction(2, stringResource(R.string.onboarding_pair_emoji))
         Instruction(3, stringResource(R.string.onboarding_pair_return))
@@ -71,6 +83,17 @@ fun ConnectGoogleMessagesScreen(onConnect: () -> Unit) {
         TextButton(onClick = requestRole, modifier = Modifier.align(Alignment.CenterHorizontally)) {
             Text(stringResource(R.string.connect_gm_keep_sms))
         }
+        if (reconnecting) {
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    stringResource(R.string.connect_gm_reconnecting), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -82,6 +105,12 @@ fun ConnectGoogleMessagesScreen(onConnect: () -> Unit) {
 @Composable
 fun TurnOnRcsScreen(from: String, onBack: () -> Unit) {
     val context = LocalContext.current
+    // Checked again on every return: the user may have gone to Google Play to install it.
+    var installed by remember { mutableStateOf(GoogleMessages.installed(context)) }
+    LifecycleResumeEffect(Unit) {
+        installed = GoogleMessages.installed(context)
+        onPauseOrDispose {}
+    }
     Centered(onBack = onBack) {
         Title(stringResource(R.string.rcs_title))
         Instruction(1, stringResource(R.string.rcs_open_messages))
@@ -94,7 +123,7 @@ fun TurnOnRcsScreen(from: String, onBack: () -> Unit) {
         ) {
             Icon(Icons.AutoMirrored.Filled.OpenInNew, null)
             Spacer(Modifier.width(12.dp))
-            Text(stringResource(R.string.rcs_open_messages), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(if (installed) R.string.rcs_open_messages else R.string.rcs_get_messages), style = MaterialTheme.typography.titleMedium)
         }
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterHorizontally)) {
@@ -148,13 +177,19 @@ private fun Centered(onBack: (() -> Unit)? = null, content: @Composable androidx
 
 /** Google Messages, where SMS mode's user goes to turn RCS back on. */
 object GoogleMessages {
+    private fun launchIntent(context: Context): Intent? =
+        runCatching { context.packageManager.getLaunchIntentForPackage(GoogleMessagesAlerts.PACKAGE) }.getOrNull()
+
+    /** Installed and enabled, so [open] opens it rather than its Play listing ("Get Google Messages" otherwise). */
+    fun installed(context: Context): Boolean = launchIntent(context) != null
+
     /**
      * Opens Google Messages, which asks to be made the default SMS app; if it isn't installed, its Play listing. What
      * opened, for analytics ("messages" or "play"), or null if nothing could.
      */
     fun open(context: Context): String? {
         fun start(intent: Intent) = runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
-        val launch = context.packageManager.getLaunchIntentForPackage(GoogleMessagesAlerts.PACKAGE)
+        val launch = launchIntent(context)
         if (launch != null && start(launch)) return "messages"
         val listing = "details?id=${GoogleMessagesAlerts.PACKAGE}"
         return if (start(Intent(Intent.ACTION_VIEW, Uri.parse("market://$listing"))) ||

@@ -73,12 +73,17 @@
     <!-- The SMS-mode inbox's banner, and Settings' row in SMS mode. -->
     <string name="rcs_banner">You will miss RCS texts until you enable them</string>
     <string name="rcs_title">Turn on RCS</string>
-    <!-- Step 1 on Turn on RCS, and its button, which opens Google Messages (its Play listing if it isn't installed). -->
+    <!-- Step 1 on Turn on RCS, and its button, which opens Google Messages. -->
     <string name="rcs_open_messages">Open Messages</string>
+    <!-- Turn on RCS's button when Google Messages isn't installed: opens its Play listing. -->
+    <string name="rcs_get_messages">Get Google Messages</string>
     <string name="rcs_step_default">Set Messages as your default SMS app</string>
     <!-- SMS mode, after the user made another app the default SMS app: pair with Google Messages, or take SMS back. -->
     <string name="connect_gm_title">Connect Google Messages</string>
+    <string name="connect_gm_body">Connect Transmit to Google Messages to get all your texts, including RCS.</string>
     <string name="connect_gm_keep_sms">Keep using SMS in Transmit</string>
+    <!-- Under the buttons while a Google Messages pairing kept from before is tried; the inbox opens if it works. -->
+    <string name="connect_gm_reconnecting">Connecting to Google Messages…</string>
 
     <!--
         The demo: long-pressing "Connect your messages" opens sample chats, so Play reviewers can try translation and
