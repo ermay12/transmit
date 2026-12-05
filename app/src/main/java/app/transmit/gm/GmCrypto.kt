@@ -1,5 +1,6 @@
 package app.transmit.gm
 
+import app.transmit.messaging.TransportException
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
@@ -142,4 +143,4 @@ internal fun InputStream.readUpTo(n: Int): ByteArray {
     return if (got == n) buf else buf.copyOf(got)
 }
 
-open class GmException(message: String, cause: Throwable? = null) : Exception(message, cause)
+open class GmException(message: String, cause: Throwable? = null) : TransportException(message, cause)

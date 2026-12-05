@@ -55,7 +55,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     val keyCheck = MutableStateFlow<KeyCheck>(KeyCheck.Idle)
     val models = MutableStateFlow(ModelsState())
     val keyVersion = c.secrets.version
-    val spent: StateFlow<Double> = c.dao.spentSinceFlow(c.budget.periodStart())
+    val spent: StateFlow<Double> = c.dao.spentSinceFlow(c.live.current.budget.periodStart())
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val bridge = c.bridge.state
@@ -212,12 +212,12 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     // ---- usage ---------------------------------------------------------------------------------
 
     val usage: StateFlow<UsageUi> = c.settings.settings.flatMapLatest { s ->
-        val since = c.budget.periodStart()
+        val since = c.live.current.budget.periodStart()
         combine(c.dao.spentSinceFlow(since), c.dao.spendByPurpose(since), c.dao.spendByThread(since)) { total, purposes, threads ->
             val chats = withContext(Dispatchers.IO) {
                 threads.map { t ->
                     val label = t.threadId?.let { id ->
-                        val r = c.messaging.recipientsForThread(id)
+                        val r = c.live.current.messaging.recipientsForThread(id)
                         if (r.isEmpty()) "Deleted chat"
                         else c.dao.chatSettings(id)?.name ?: r.joinToString(", ") { c.contacts.lookup(it).displayName }
                     } ?: "Drafts & tools"
@@ -227,7 +227,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
             UsageUi(
                 total = total,
                 limit = s.monthlyBudgetUsd,
-                resetsAt = c.budget.nextReset(),
+                resetsAt = c.live.current.budget.nextReset(),
                 byPurpose = purposes.map { SpendRow(purposeLabel(it.purpose), it.cost, it.calls) },
                 byChat = chats,
             )

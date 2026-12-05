@@ -21,6 +21,13 @@ import app.transmit.gm.proto.Message as GmMessage
 /** Conversions between the phone's protocol messages and Transmit's cache rows. */
 object GmMapping {
     private const val THREAD_BASE = 10_000_000_000L
+    private const val KEY_PREFIX = "g"
+
+    /** A message's [Message.key]: "g" + the phone's id for it, so it can't collide with another transport's keys. */
+    fun key(messageId: String) = KEY_PREFIX + messageId
+
+    /** The phone's id for the message with [key]; null for a key that isn't Google Messages'. */
+    fun messageId(key: String): String? = key.takeIf { it.startsWith(KEY_PREFIX) }?.drop(KEY_PREFIX.length)
 
     /**
      * Transmit's numeric thread id for a conversation. Google Messages ids are small numbers; the
@@ -191,7 +198,7 @@ object GmMapping {
             e.participantIDsList.distinct()
                 .filter { it !in self && (key to it) !in had }
                 .mapNotNull { id -> participant(conv, id)?.let(::address)?.takeIf { it.isNotEmpty() } }
-                .map { NewReaction(Message.key(now.messageID), key, it, photomoji != null) }
+                .map { NewReaction(GmMapping.key(now.messageID), key, it, photomoji != null) }
         }
     }
 

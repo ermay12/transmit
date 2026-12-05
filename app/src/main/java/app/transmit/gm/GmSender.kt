@@ -9,6 +9,7 @@ import app.transmit.messaging.AttachmentTooLargeException
 import app.transmit.messaging.Message
 import app.transmit.messaging.OutgoingAttachment
 import app.transmit.messaging.Outbox
+import app.transmit.messaging.SendResult
 import app.transmit.notify.ConversationShortcuts
 import app.transmit.gm.proto.Conversation
 import app.transmit.gm.proto.ConversationType
@@ -47,8 +48,6 @@ class GmSender(
     private val scope: CoroutineScope,
     private val onFailed: suspend (threadId: Long) -> Unit,
 ) : Outbox {
-    data class Result(val threadId: Long, val key: String)
-
     /** [replyTo] is the phone's id for the message this one replies to. */
     private data class Outgoing(val threadId: Long, val text: String, val attachment: OutgoingAttachment?, val replyTo: String? = null)
 
@@ -58,16 +57,13 @@ class GmSender(
     /** Placeholder times in microseconds, each later than the last, so parts queued together keep their order. */
     private val placeholderClock = AtomicLong()
 
-    suspend fun send(recipients: List<String>, text: String, attachments: List<OutgoingAttachment> = emptyList()): Result =
-        sendToThread(bridge.threadFor(recipients), text, attachments)
-
     /**
      * Queues [text] and [attachments] for the conversation and returns the key of the message with
      * the text. Each attachment goes as its own message. In an SMS chat the text rides with the last
      * one as an MMS caption; RCS has no captions (the phone rejects a photo with text), so there the
      * text follows as a message of its own. [prepare] runs with that key before the message appears,
-     * e.g. to store its translation so it never shows untranslated. With [replyTo] (the phone's id for
-     * a message), the first message sent is a reply to it.
+     * e.g. to store its translation so it never shows untranslated. With [replyTo] (a message's
+     * [Message.key]), the first message sent is a reply to it.
      */
     override suspend fun sendToThread(
         threadId: Long,
@@ -75,7 +71,7 @@ class GmSender(
         attachments: List<OutgoingAttachment>,
         replyTo: String?,
         prepare: suspend (key: String) -> Unit,
-    ): Result =
+    ): SendResult =
         withContext(Dispatchers.IO) {
             bridge.requireClient()
             for (a in attachments) {
@@ -84,12 +80,12 @@ class GmSender(
             }
             val conv = conversation(threadId)
             val parts = split(text, attachments, captions = conv.type == ConversationType.SMS)
-                .mapIndexed { i, (t, a) -> Outgoing(threadId, t, a, replyTo.takeIf { i == 0 }) }
+                .mapIndexed { i, (t, a) -> Outgoing(threadId, t, a, replyTo?.let(GmMapping::messageId).takeIf { i == 0 }) }
             val queued = parts.mapIndexed { i, p -> queue(conv, p, if (i == parts.lastIndex) prepare else null) }
             // One at a time, so they reach the phone, and so the other person, in order.
             scope.launch { for ((placeholder, p) in queued) deliver(placeholder, p) }
             ConversationShortcuts.reportUsed(context, threadId)
-            Result(threadId, Message.key(queued.last().first.messageID))
+            SendResult(threadId, GmMapping.key(queued.last().first.messageID))
         }
 
     private suspend fun conversation(threadId: Long) =
@@ -99,7 +95,7 @@ class GmSender(
     private suspend fun queue(conv: Conversation, p: Outgoing, prepare: (suspend (key: String) -> Unit)? = null): Pair<GmMessage, Outgoing> {
         val tmpId = UUID.randomUUID().toString()
         val placeholderId = GmBridge.PLACEHOLDER + tmpId
-        prepare?.invoke(Message.key(placeholderId))
+        prepare?.invoke(GmMapping.key(placeholderId))
         val infos = buildList {
             p.attachment?.let { a ->
                 add(
@@ -178,8 +174,8 @@ class GmSender(
     }
 
     /** Sends a failed message again, as a new message. */
-    override suspend fun retry(message: Message): Result? = withContext(Dispatchers.IO) {
-        val id = message.messageId
+    override suspend fun retry(message: Message): SendResult? = withContext(Dispatchers.IO) {
+        val id = GmMapping.messageId(message.key) ?: return@withContext null
         val pending = outgoing.remove(id)
         // The new copy keeps the translation shown for the failed one.
         val keepTranslation: suspend (String) -> Unit = { key -> dao.copyTranslations(message.key, key) }
@@ -187,17 +183,18 @@ class GmSender(
             gmDao.deleteMessage(id)
             val (placeholder, p) = queue(conversation(pending.threadId), pending, keepTranslation)
             scope.launch { deliver(placeholder, p) }
-            return@withContext Result(message.threadId, Message.key(placeholder.messageID))
+            return@withContext SendResult(message.threadId, GmMapping.key(placeholder.messageID))
         }
         // Failed on the phone: send its text again and drop the failed copy.
         if (message.body.isBlank()) return@withContext null
-        val result = sendToThread(message.threadId, message.body, replyTo = message.replyTo?.removePrefix("g"), prepare = keepTranslation)
+        val result = sendToThread(message.threadId, message.body, replyTo = message.replyTo, prepare = keepTranslation)
         runCatching { bridge.deleteMessage(id) }
         result
     }
 
     /** Adds, switches or removes this user's reaction, as Google Messages does natively. */
     override suspend fun react(message: Message, emoji: String): Unit = withContext(Dispatchers.IO) {
+        val id = GmMapping.messageId(message.key) ?: return@withContext
         val mine = message.reactions.firstOrNull { it.mine }
         val action = when {
             mine == null -> SendReactionRequest.Action.ADD
@@ -206,7 +203,7 @@ class GmSender(
         }
         val conv = bridge.conversation(message.threadId)
         val req = SendReactionRequest.newBuilder()
-            .setMessageID(message.messageId)
+            .setMessageID(id)
             .setReactionData(ReactionData.newBuilder().setUnicode(emoji).setType(GmMapping.emojiType(emoji)))
             .setAction(action)
             .apply { conv?.let(bridge::simPayload)?.let { setSIMPayload(it) } }

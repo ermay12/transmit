@@ -16,7 +16,6 @@ import app.transmit.gm.proto.MessageStatus
 import app.transmit.gm.proto.MessageStatusType
 import app.transmit.gm.proto.Participant
 import app.transmit.gm.proto.SmallInfo
-import app.transmit.messaging.Message
 import kotlinx.coroutines.launch
 import app.transmit.gm.proto.Message as GmMessage
 
@@ -51,9 +50,9 @@ class DebugNotificationsReceiver : BroadcastReceiver() {
                         val id = "dbg$convId-$now"
                         val text = intent.getStringExtra("text").orEmpty()
                         intent.getStringExtra("translation")?.let { tr ->
-                            val lang = c.policy.effective(threadId, c.settings.current()).target.code
+                            val lang = c.live.current.policy.effective(threadId, c.settings.current()).target.code
                             c.dao.upsertTranslation(
-                                TranslationEntity(Message.key(id), lang, threadId, text.trim().hashCode(), tr, TranslationOrigin.AI, null, 0.0, 0, 0, now),
+                                TranslationEntity(GmMapping.key(id), lang, threadId, text.trim().hashCode(), tr, TranslationOrigin.AI, null, 0.0, 0, 0, now),
                             )
                         }
                         c.bridge.handle(
@@ -72,7 +71,7 @@ class DebugNotificationsReceiver : BroadcastReceiver() {
                     // What the notification's reply does once the message is on its way.
                     "reply" -> {
                         c.notifier.replied(threadId, intent.getStringExtra("text").orEmpty())
-                        c.messaging.markThreadRead(threadId)
+                        c.live.current.messaging.markThreadRead(threadId)
                     }
                     "read" -> {
                         val conv = c.bridge.conversation(threadId) ?: return@launch

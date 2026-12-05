@@ -45,7 +45,7 @@ class DemoSession(private val app: AppContainer) {
         val tutor = Tutor(app.ai, app.settings, budget, dao, app.access)
         val translations = TranslationManager(dao, tutor, policy, inbox, app.settings, app.access)
         inbox.onReply = { threadId, key -> translations.translateIncoming(threadId, key) }
-        workspace = Workspace(app, demo = true, dao, inbox, inbox, inbox, contacts, policy, budget, tutor, translations)
+        workspace = Workspace(app, demo = true, inbox, dao, contacts, policy, budget, tutor, translations)
 
         scope.launch {
             // The chats practice Spanish, unless that's the language the user speaks.

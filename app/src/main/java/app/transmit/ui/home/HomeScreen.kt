@@ -119,8 +119,8 @@ import app.transmit.ui.components.StatusBanner
 import app.transmit.ui.components.awaitSideways
 import app.transmit.ui.components.ReceiptIcon
 import app.transmit.ui.components.Times
-import app.transmit.gm.BridgeState
-import app.transmit.ui.pairing.BridgeBanner
+import app.transmit.messaging.LinkState
+import app.transmit.ui.pairing.LinkBanner
 import app.transmit.ui.DoubleAlertsSheet
 import app.transmit.ui.GoogleMessagesAlerts
 import app.transmit.ui.rememberOpenGoogleMessagesAlerts
@@ -160,8 +160,8 @@ fun HomeScreen(
     // For the free-week notice, which depends on the day: read again each time Home comes back.
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val query by vm.query.collectAsStateWithLifecycle()
-    val bridge by vm.bridge.collectAsStateWithLifecycle()
-    val paired = bridge !is BridgeState.Unpaired && bridge !is BridgeState.LoggedOut
+    val link by vm.link.collectAsStateWithLifecycle()
+    val paired = link.linked
     val canRead by vm.canRead.collectAsStateWithLifecycle()
     val selection by vm.selection.collectAsStateWithLifecycle()
     val spent by vm.spent.collectAsStateWithLifecycle()
@@ -171,7 +171,7 @@ fun HomeScreen(
     val complete by vm.complete.collectAsStateWithLifecycle()
     val synced by vm.synced.collectAsStateWithLifecycle()
     // Paired, but the phone hasn't sent its conversations yet: right after pairing this takes a while.
-    val syncing = !synced && (bridge is BridgeState.Connecting || bridge is BridgeState.Connected)
+    val syncing = !synced && (link is LinkState.Connecting || link is LinkState.Connected)
     val context = LocalContext.current
     // Notifications can be switched off in Android's settings at any time, so this is checked on every return.
     var alertsOn by remember { mutableStateOf(Permissions.messageAlertsOn(context)) }
@@ -258,7 +258,7 @@ fun HomeScreen(
         },
         floatingActionButton = {
             // The demo's chats are all there is: no new ones.
-            if (paired && !showArchived && !demo) {
+            if (paired && !showArchived && vm.capabilities.newChats) {
                 ExtendedFloatingActionButton(
                     onClick = onNew,
                     expanded = expandedFab,
@@ -309,7 +309,7 @@ fun HomeScreen(
                             StatusBanner(Icons.Default.Science, stringResource(R.string.demo_banner_title), stringResource(R.string.demo_banner_body))
                         }
                     } else {
-                        item("bridge-banner") { BridgeBanner(bridge, onPair = onPair, onUseHere = vm::useHere) }
+                        item("bridge-banner") { LinkBanner(link, onPair = onPair, onUseHere = vm::useHere) }
                     }
                     // Until paired there's nothing to be alerted to; pairing comes first.
                     if (paired && !alertsOn && !demo) {
@@ -373,7 +373,9 @@ fun HomeScreen(
     // Not during a selection, nor over another dialog.
     settings?.let { s ->
         val free = selection.isEmpty() && trial !is TrialUi.Failed && !confirmDelete
-        if (free && GoogleMessagesAlerts.offerTip(alertedBeforeVisit, visitSettled, s.doubleAlertsTipSeen, alertsOn, paired, demo, googleMessagesInstalled)) {
+        // Only where Google Messages alerts to each text too (RCS mode), not where Transmit is the texting app.
+        val alongside = paired && vm.capabilities.doubleAlerts
+        if (free && GoogleMessagesAlerts.offerTip(alertedBeforeVisit, visitSettled, s.doubleAlertsTipSeen, alertsOn, alongside, demo, googleMessagesInstalled)) {
             DoubleAlertsSheet(onOpen = openGoogleMessagesAlerts, onDismiss = vm::doubleAlertsTipSeen)
         }
     }

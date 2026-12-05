@@ -53,9 +53,11 @@ data class ConversationUi(
 class HomeViewModel(private val c: Workspace) : ViewModel() {
     val query = MutableStateFlow("")
     private val conversations = MutableStateFlow<List<Conversation>?>(null)
-    val bridge = c.bridge.state
+    val link = c.link.connection
     /** False until the phone's conversation list has arrived, so an empty list isn't mistaken for no chats. */
-    val synced = c.bridge.synced
+    val synced = c.link.synced
+    /** What the transport can do: the inbox hides what it can't. */
+    val capabilities get() = c.capabilities
     val canRead = MutableStateFlow(c.messaging.canRead())
     val selection = MutableStateFlow<Set<Long>>(emptySet())
     val showArchived = MutableStateFlow(false)
@@ -239,7 +241,7 @@ class HomeViewModel(private val c: Workspace) : ViewModel() {
         }
     }
 
-    fun useHere() = c.bridge.useHere()
+    fun useHere() = c.link.useHere()
 
     fun toggleSelect(threadId: Long) {
         selection.value = selection.value.let { if (threadId in it) it - threadId else it + threadId }

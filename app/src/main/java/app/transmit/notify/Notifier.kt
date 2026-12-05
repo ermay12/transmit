@@ -24,9 +24,7 @@ import app.transmit.MainActivity
 import app.transmit.R
 import app.transmit.access.EndReason
 import app.transmit.ui.access.AccessText
-import app.transmit.ai.ChatPolicy
 import app.transmit.ai.EffectiveChat
-import app.transmit.ai.TranslationManager
 import app.transmit.data.AppSettings
 import app.transmit.data.ContactsRepository
 import app.transmit.data.NotificationContent
@@ -38,7 +36,7 @@ import app.transmit.data.db.shown
 import app.transmit.data.db.shownWithReading
 import app.transmit.smart.Otp
 import app.transmit.messaging.Message
-import app.transmit.gm.GmInbox
+import app.transmit.transport.LiveWorkspace
 import app.transmit.messaging.NewReaction
 import app.transmit.messaging.PhoneNumbers
 import app.transmit.messaging.Reactions
@@ -50,16 +48,22 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
+/**
+ * Conversation notifications for the user's own messages, through whichever transport is in use: [live] is read at
+ * each use, so a change of mode never leaves this on the old transport.
+ */
 class Notifier(
     private val context: Context,
-    private val repo: GmInbox,
+    private val live: LiveWorkspace,
     private val contacts: ContactsRepository,
     private val dao: TransmitDao,
     private val settings: SettingsRepository,
-    private val policy: ChatPolicy,
-    private val translations: TranslationManager,
     private val shortcuts: ConversationShortcuts,
 ) {
+    private val repo get() = live.current.messaging
+    private val policy get() = live.current.policy
+    private val translations get() = live.current.translations
+
     /** The conversation currently on screen; it gets no notifications. */
     @Volatile var activeThreadId: Long? = null
 

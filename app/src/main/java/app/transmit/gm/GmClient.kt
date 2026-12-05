@@ -2,6 +2,7 @@ package app.transmit.gm
 
 import android.util.Log
 import app.transmit.gm.proto.AckMessageRequest
+import app.transmit.messaging.TransportUnavailable
 import app.transmit.gm.proto.ActionType
 import app.transmit.gm.proto.AlertType
 import app.transmit.gm.proto.AttachmentInfo
@@ -236,7 +237,7 @@ class GmHttpException(val code: Int, val error: ErrorResponse?) :
     val fatal get() = code == 401 || code == 403 || code == 404 || error?.type == 16L || error?.type == 5L
 }
 
-class PhoneNotRespondingException : GmException("Your phone isn't responding. Check that it's online.")
+class PhoneNotRespondingException : GmException("Your phone isn't responding. Check that it's online."), TransportUnavailable
 
 /**
  * Google-account pairing stopped for a known reason. [message] is shown to the user; [reason] is a fixed word for

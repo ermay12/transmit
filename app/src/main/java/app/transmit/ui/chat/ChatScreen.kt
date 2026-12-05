@@ -89,7 +89,7 @@ import app.transmit.ui.components.DemoTag
 import app.transmit.ui.components.Times
 import app.transmit.ui.media.ImageViewer
 import app.transmit.ui.media.MediaActions
-import app.transmit.ui.pairing.BridgeBanner
+import app.transmit.ui.pairing.LinkBanner
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -113,7 +113,7 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onPair: () -> Unit, onPlan
     val banner by vm.banner.collectAsStateWithLifecycle()
     val downloading by vm.downloading.collectAsStateWithLifecycle()
     val spent by vm.spent.collectAsStateWithLifecycle()
-    val bridge by vm.bridge.collectAsStateWithLifecycle()
+    val link by vm.link.collectAsStateWithLifecycle()
     val script by vm.script.collectAsStateWithLifecycle()
     val access by vm.access.collectAsStateWithLifecycle()
     val trial by vm.trial.state.collectAsStateWithLifecycle()
@@ -267,7 +267,7 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onPair: () -> Unit, onPlan
                     }
                 }
             }
-            BridgeBanner(bridge, onPair = onPair, onUseHere = vm::useHere)
+            LinkBanner(link, onPair = onPair, onUseHere = vm::useHere)
             val s = settings
             if (s != null && target != null) {
                 // The quote follows the message's bubble: its translation arriving, or a switch to the original.

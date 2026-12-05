@@ -20,9 +20,10 @@ class IncomingWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val threadId = inputData.getLong(KEY_THREAD, -1)
         val key = inputData.getString(KEY_MESSAGE) ?: return Result.success()
         val container = applicationContext.app.container
+        val translations = container.live.current.translations
         withTimeoutOrNull(60_000) {
-            if (inputData.getBoolean(KEY_REACTED_TO, false)) container.translations.translateReactedTo(threadId, key)
-            else container.translations.translateIncoming(threadId, key)
+            if (inputData.getBoolean(KEY_REACTED_TO, false)) translations.translateReactedTo(threadId, key)
+            else translations.translateIncoming(threadId, key)
         }
         container.notifier.showThread(threadId, alert = false)
         return Result.success()

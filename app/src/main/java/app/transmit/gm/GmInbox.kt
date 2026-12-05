@@ -88,7 +88,7 @@ class GmInbox(private val context: Context, private val db: AppDatabase, private
             threadId = row.threadId,
             recipients = recipients,
             snippet = snippet,
-            snippetKey = latestMsg?.let { Message.key(it.messageID) } ?: conv.latestMessageID.takeIf { it.isNotEmpty() }?.let(Message::key),
+            snippetKey = latestMsg?.let { GmMapping.key(it.messageID) } ?: conv.latestMessageID.takeIf { it.isNotEmpty() }?.let(GmMapping::key),
             snippetOutgoing = snippetOutgoing,
             snippetStatus = snippetStatus,
             date = maxOf(row.lastMessageAt, latest?.timestamp ?: 0),
@@ -124,7 +124,7 @@ class GmInbox(private val context: Context, private val db: AppDatabase, private
     }
 
     /** The conversation with exactly [recipients], created on the phone if needed. Needs a connection. */
-    suspend fun threadIdFor(recipients: Collection<String>): Long = bridge.threadFor(recipients.toList())
+    override suspend fun threadIdFor(recipients: Collection<String>): Long = bridge.threadFor(recipients.toList())
 
     // ---- messages ------------------------------------------------------------------------------
 
@@ -143,8 +143,7 @@ class GmInbox(private val context: Context, private val db: AppDatabase, private
     override fun requestOlder(threadId: Long): Boolean = bridge.requestOlder(threadId)
 
     override suspend fun message(key: String): Message? = withContext(Dispatchers.IO) {
-        if (!key.startsWith("g")) return@withContext null
-        val row = gmDao.message(key.drop(1)) ?: return@withContext null
+        val row = gmDao.message(GmMapping.messageId(key) ?: return@withContext null) ?: return@withContext null
         toMessage(row, bridge.conversation(row.threadId))
     }
 
@@ -157,12 +156,12 @@ class GmInbox(private val context: Context, private val db: AppDatabase, private
         Reactions.target(r, gmDao.messages(threadId, REACTION_WINDOW, reactionDate).mapNotNull { toMessage(it, conv) })
     }
 
-    suspend fun unreadIncoming(threadId: Long, limit: Int = 8): List<Message> = withContext(Dispatchers.IO) {
+    override suspend fun unreadIncoming(threadId: Long, limit: Int): List<Message> = withContext(Dispatchers.IO) {
         val conv = bridge.conversation(threadId)
         gmDao.unreadIncoming(threadId, limit).mapNotNull { toMessage(it, conv) }.sortedBy { it.date }
     }
 
-    suspend fun unreadThreadIds(): Set<Long> = withContext(Dispatchers.IO) {
+    override suspend fun unreadThreadIds(): Set<Long> = withContext(Dispatchers.IO) {
         gmDao.unreadThreadIds().toSet() + gmDao.conversations().filter { it.unread }.map { it.threadId }
     }
 
@@ -172,13 +171,21 @@ class GmInbox(private val context: Context, private val db: AppDatabase, private
     }
 
     override suspend fun deleteMessage(m: Message): Unit = withContext(Dispatchers.IO) {
-        bridge.deleteMessage(m.messageId)
+        bridge.deleteMessage(GmMapping.messageId(m.key) ?: return@withContext)
     }
 
     override suspend fun deleteThread(threadId: Long): Unit = withContext(Dispatchers.IO) {
         bridge.deleteConversation(threadId)
         ConversationShortcuts.remove(context, threadId)
     }
+
+    /** MMS downloads happen on the phone; Google Messages for Web can't trigger one. */
+    override suspend fun download(m: Message) {
+        throw GmException("Open Google Messages on your phone to download this message")
+    }
+
+    /** Google Messages picks the SIM itself and doesn't say which one a message used. */
+    override fun simLabel(subId: Int): String? = null
 
     // ---- mapping -------------------------------------------------------------------------------
 
@@ -197,7 +204,7 @@ class GmInbox(private val context: Context, private val db: AppDatabase, private
         }
         val status = GmMapping.deliveryStatus(m)
         return Message(
-            key = Message.key(row.messageId),
+            key = GmMapping.key(row.messageId),
             id = row.messageId.toLongOrNull() ?: row.messageId.hashCode().toLong(),
             kind = when {
                 conv?.type == ConversationType.RCS || m.type == 4L -> MessageKind.RCS
@@ -227,7 +234,7 @@ class GmInbox(private val context: Context, private val db: AppDatabase, private
             sizeBytes = GmMapping.mediaParts(m).sumOf { it.size },
             errorCode = if (status == DeliveryStatus.FAILED) m.messageStatus.subCode.toInt() else 0,
             reactions = reactions,
-            replyTo = GmMapping.replyTo(m)?.let(Message::key),
+            replyTo = GmMapping.replyTo(m)?.let(GmMapping::key),
             replyable = GmMapping.canReplyTo(m),
         )
     }

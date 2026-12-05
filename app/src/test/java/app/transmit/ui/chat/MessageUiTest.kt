@@ -135,7 +135,6 @@ class MessageUiTest {
         assertEquals("Are you coming tonight?", item(ScriptDisplay.BOTH, showOriginal = true).toQuote().text)
         val q = item(null).toQuote()
         assertEquals("g1", q.key)
-        assertEquals("1", q.messageId)
         assertEquals("+15551234567", q.sender)
         assertFalse(q.outgoing)
     }

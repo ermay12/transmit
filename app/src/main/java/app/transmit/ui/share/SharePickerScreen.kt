@@ -60,13 +60,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import app.transmit.AppContainer
+import app.transmit.Workspace
 import app.transmit.Share
 import app.transmit.data.ContactInfo
 import app.transmit.data.PhoneContact
 import app.transmit.data.chatTitle
 import app.transmit.data.db.ChatSettingsEntity
-import app.transmit.gm.NotConnectedException
+import app.transmit.messaging.TransportUnavailable
 import app.transmit.messaging.OutgoingAttachment
 import app.transmit.messaging.PhoneNumbers
 import app.transmit.ui.components.Avatar
@@ -98,7 +98,8 @@ data class ShareChat(
     val address get() = people.singleOrNull()?.address
 }
 
-class SharePickerViewModel(private val c: AppContainer) : ViewModel() {
+/** [c] is the live workspace: shares go to the conversations of the transport in use. */
+class SharePickerViewModel(private val c: Workspace) : ViewModel() {
     /** Newest first; null until loaded. */
     val chats = MutableStateFlow<List<ShareChat>?>(null)
     val contacts = MutableStateFlow<List<PhoneContact>?>(null)
@@ -149,8 +150,7 @@ class SharePickerViewModel(private val c: AppContainer) : ViewModel() {
                 .onSuccess { _opened.tryEmit(it) }
                 .onFailure { e ->
                     _errors.tryEmit(
-                        if (e is NotConnectedException) "Connect to Google Messages to start a new chat"
-                        else e.message ?: "Couldn't open the chat",
+                        (e as? TransportUnavailable)?.startChatMessage ?: e.message ?: "Couldn't open the chat",
                     )
                 }
             opening.value = false

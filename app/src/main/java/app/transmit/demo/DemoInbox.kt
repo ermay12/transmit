@@ -1,19 +1,20 @@
 package app.transmit.demo
 
 import android.net.Uri
-import app.transmit.gm.BridgeState
-import app.transmit.gm.Link
 import app.transmit.messaging.Attachment
+import app.transmit.messaging.Capabilities
 import app.transmit.messaging.Conversation
 import app.transmit.messaging.DeliveryStatus
-import app.transmit.messaging.Inbox
+import app.transmit.messaging.LinkState
 import app.transmit.messaging.Message
 import app.transmit.messaging.MessageKind
 import app.transmit.messaging.Reaction
-import app.transmit.messaging.Outbox
 import app.transmit.messaging.OutgoingAttachment
+import app.transmit.messaging.PhoneNumbers
 import app.transmit.messaging.Reactions
-import app.transmit.gm.GmSender
+import app.transmit.messaging.SendResult
+import app.transmit.messaging.Transport
+import app.transmit.messaging.TransportException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
@@ -27,9 +28,9 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * The demo's conversations, in memory only. Sending adds the message at once, and a little later the other person
  * answers from [DemoChats.Chat.replies]; [onReply] then translates the answer, as the notification worker does for a
- * real one. Nothing is sent anywhere.
+ * real one. Nothing is sent anywhere. Message keys are the demo's own ("demo-1", …).
  */
-internal class DemoInbox(private val scope: CoroutineScope, now: Long = System.currentTimeMillis()) : Inbox, Outbox, Link {
+internal class DemoInbox(private val scope: CoroutineScope, now: Long = System.currentTimeMillis()) : Transport {
     private class Chat(val spec: DemoChats.Chat, val messages: MutableList<Message>, var unread: Boolean, var replied: Int = 0)
 
     private val lock = Any()
@@ -59,9 +60,20 @@ internal class DemoInbox(private val scope: CoroutineScope, now: Long = System.c
 
     val threadIds: List<Long> get() = synchronized(lock) { chats.keys.toList() }
 
+    /** Reactions as Google Messages shows them; nothing else needs the phone. The sample chats are all there is. */
+    override val capabilities = Capabilities(
+        nativeReactions = true,
+        photomoji = false,
+        replies = true,
+        archiveOnPhone = false,
+        downloadsMms = false,
+        newChats = false,
+        doubleAlerts = false,
+    )
+
     // ---- Link: always connected -----------------------------------------------------------------
 
-    override val state: StateFlow<BridgeState> = MutableStateFlow(BridgeState.Connected())
+    override val connection: StateFlow<LinkState> = MutableStateFlow(LinkState.Connected())
     override val synced: StateFlow<Boolean> = MutableStateFlow(true)
     override fun useHere() = Unit
 
@@ -95,6 +107,13 @@ internal class DemoInbox(private val scope: CoroutineScope, now: Long = System.c
 
     override suspend fun recipientsForThread(threadId: Long): List<String> = synchronized(lock) { chats[threadId]?.spec?.people.orEmpty() }
 
+    /** One of the sample chats; the demo starts no new ones. */
+    override suspend fun threadIdFor(recipients: Collection<String>): Long = synchronized(lock) {
+        chats.values.firstOrNull { c ->
+            c.spec.people.size == recipients.size && recipients.all { r -> c.spec.people.any { PhoneNumbers.same(it, r) } }
+        }?.spec?.threadId
+    } ?: throw TransportException("The demo has only its sample chats")
+
     override suspend fun messages(threadId: Long, limit: Int, beforeMs: Long?): List<Message> = synchronized(lock) {
         chats[threadId]?.messages.orEmpty().filter { it.date < (beforeMs ?: Long.MAX_VALUE) }.sortedByDescending { it.date }.take(limit)
     }
@@ -108,6 +127,14 @@ internal class DemoInbox(private val scope: CoroutineScope, now: Long = System.c
 
     override suspend fun reactionTarget(threadId: Long, reactionDate: Long, r: Reactions.Parsed): Message? =
         Reactions.target(r, messages(threadId, 60, reactionDate))
+
+    override suspend fun unreadIncoming(threadId: Long, limit: Int): List<Message> = synchronized(lock) {
+        chats[threadId]?.messages.orEmpty().filter { !it.outgoing && !it.read }.sortedBy { it.date }.takeLast(limit)
+    }
+
+    override suspend fun unreadThreadIds(): Set<Long> = synchronized(lock) {
+        chats.values.filter { c -> c.unread || c.messages.any { !it.outgoing && !it.read } }.mapTo(HashSet()) { it.spec.threadId }
+    }
 
     override suspend fun markThreadRead(threadId: Long) {
         // Only a real change is announced: chats reload on every change, and mark read as they do.
@@ -131,6 +158,11 @@ internal class DemoInbox(private val scope: CoroutineScope, now: Long = System.c
         changed()
     }
 
+    /** Every sample is already here. */
+    override suspend fun download(m: Message) = Unit
+
+    override fun simLabel(subId: Int): String? = null
+
     // ---- Outbox ---------------------------------------------------------------------------------
 
     override suspend fun sendToThread(
@@ -139,23 +171,23 @@ internal class DemoInbox(private val scope: CoroutineScope, now: Long = System.c
         attachments: List<OutgoingAttachment>,
         replyTo: String?,
         prepare: suspend (key: String) -> Unit,
-    ): GmSender.Result {
+    ): SendResult {
         val spec = synchronized(lock) { chats[threadId]?.spec } ?: throw IllegalStateException("That sample chat is gone")
         val id = nextId()
-        prepare(Message.key(id))
+        prepare(id)
         val sent = message(
             spec, id, null, text, System.currentTimeMillis(), read = true, status = DeliveryStatus.DELIVERED,
             attachments = attachments.mapIndexed { i, a -> Attachment(i.toLong(), a.uri, a.mimeType, a.name) },
-            replyTo = replyTo?.let(Message::key),
+            replyTo = replyTo,
         )
         synchronized(lock) { chats[threadId]?.messages?.add(sent) }
         changed()
         answer(threadId, sent.key)
-        return GmSender.Result(threadId, sent.key)
+        return SendResult(threadId, sent.key)
     }
 
     /** Nothing fails in the demo. */
-    override suspend fun retry(message: Message): GmSender.Result? = null
+    override suspend fun retry(message: Message): SendResult? = null
 
     override suspend fun react(message: Message, emoji: String) {
         synchronized(lock) {
@@ -226,7 +258,7 @@ internal class DemoInbox(private val scope: CoroutineScope, now: Long = System.c
         attachments: List<Attachment> = emptyList(),
         replyTo: String? = null,
     ) = Message(
-        key = Message.key(id), id = id.hashCode().toLong(), kind = MessageKind.RCS, threadId = spec.threadId, sender = from,
+        key = id, id = id.hashCode().toLong(), kind = MessageKind.RCS, threadId = spec.threadId, sender = from,
         recipients = spec.people, body = body, date = date, dateSent = date, outgoing = from == null, status = status,
         read = read, subId = 0, attachments = attachments, replyTo = replyTo, replyable = true,
     )

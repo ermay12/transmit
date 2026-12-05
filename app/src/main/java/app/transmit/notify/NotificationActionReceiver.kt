@@ -29,26 +29,28 @@ class NotificationActionReceiver : BroadcastReceiver() {
         }
         val reply = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY)?.toString()
         val pending = goAsync()
+        // The transport in use now: the notification is about one of its conversations.
+        val live = container.live.current
         container.scope.launch {
             try {
                 when (intent.action) {
                     ACTION_REPLY -> {
                         val text = reply?.trim().orEmpty()
-                        val sent = text.isNotEmpty() && runCatching { container.sender.sendToThread(threadId, text) }
+                        val sent = text.isNotEmpty() && runCatching { live.sender.sendToThread(threadId, text) }
                             .onFailure { Log.w("NotificationAction", "Reply not sent", it) }.isSuccess
                         if (sent) {
                             // A reply from the notification is typed as is: nothing is translated.
                             Analytics.firstMessageSent(translated = false)
                             // The notification stays, with the reply after what it showed; then the chat counts as read.
                             container.notifier.replied(threadId, text)
-                            container.messaging.markThreadRead(threadId)
+                            live.messaging.markThreadRead(threadId)
                         } else {
                             container.notifier.replyNotSent(threadId)
                             if (text.isNotEmpty()) container.notifier.notifySendFailed(threadId)
                         }
                     }
                     ACTION_MARK_READ, ACTION_COPY_CODE -> {
-                        container.messaging.markThreadRead(threadId)
+                        live.messaging.markThreadRead(threadId)
                         container.notifier.cancel(threadId)
                     }
                 }

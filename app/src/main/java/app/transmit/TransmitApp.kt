@@ -34,10 +34,6 @@ import app.transmit.access.RefreshTrigger
 import app.transmit.ai.AiService
 import app.transmit.ui.pairing.GoogleSignInCookies
 import app.transmit.ai.ProviderType
-import app.transmit.ai.BudgetManager
-import app.transmit.ai.ChatPolicy
-import app.transmit.ai.TranslationManager
-import app.transmit.ai.Tutor
 import app.transmit.data.ContactsRepository
 import app.transmit.demo.DemoSession
 import app.transmit.data.SecretStore
@@ -51,6 +47,10 @@ import app.transmit.gm.BridgeService
 import app.transmit.gm.GmBridge
 import app.transmit.gm.GmInbox
 import app.transmit.gm.GmSender
+import app.transmit.gm.GmTransport
+import app.transmit.messaging.NewReaction
+import app.transmit.messaging.TransportEvents
+import app.transmit.transport.LiveWorkspace
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,19 +74,36 @@ class AppContainer(val context: Context) {
     /** Kept warm so language pickers open already sorted. */
     val recentLanguages: StateFlow<List<String>> = settings.recentLanguages.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    /** The connection to Google Messages on the phone, which does the actual messaging. */
-    val bridge: GmBridge = GmBridge(
-        secrets, db.gmDao(), dao, contacts, File(context.cacheDir, "gm-media"), scope,
-        onIncoming = { threadId, keys ->
+    /** What every transport reports as messages come and go: alerts, translations and notification updates. */
+    private val events = object : TransportEvents {
+        override suspend fun incoming(threadId: Long, keys: List<String>) {
             notifier.showThread(threadId, alert = true)
             keys.forEach { IncomingWorker.enqueue(context, threadId, it) }
-        },
-        onReacted = { threadId, reactions ->
+        }
+
+        override suspend fun reacted(threadId: Long, reactions: List<NewReaction>) {
             notifier.reacted(threadId, reactions)
             reactions.map { it.target }.distinct().forEach { IncomingWorker.enqueueReactedTo(context, threadId, it) }
-        },
-        onReadElsewhere = { threadId -> notifier.readElsewhere(threadId) },
-        isOnScreen = { threadId -> notifier.activeThreadId == threadId },
+        }
+
+        override suspend fun readElsewhere(threadId: Long) {
+            notifier.readElsewhere(threadId)
+        }
+
+        override suspend fun sendFailed(threadId: Long) {
+            notifier.notifySendFailed(threadId)
+        }
+
+        override fun isOnScreen(threadId: Long) = notifier.activeThreadId == threadId
+    }
+
+    /** The connection to Google Messages on the phone, which does the messaging in RCS mode. */
+    val bridge: GmBridge = GmBridge(
+        secrets, db.gmDao(), dao, contacts, File(context.cacheDir, "gm-media"), scope,
+        onIncoming = events::incoming,
+        onReacted = events::reacted,
+        onReadElsewhere = events::readElsewhere,
+        isOnScreen = events::isOnScreen,
         onLoggedOut = { reason -> notifier.notifyLoggedOut(reason) },
         clearWebSignIn = {
             // Only where the in-app sign-in was ever opened (QR pairing never loads a WebView); CookieManager wants the
@@ -96,8 +113,10 @@ class AppContainer(val context: Context) {
             }
         },
     )
-    val messaging: GmInbox = GmInbox(context, db, bridge)
-    val sender: GmSender = GmSender(context, db.gmDao(), dao, bridge, scope) { threadId -> notifier.notifySendFailed(threadId) }
+    /** RCS mode's inbox, sending and connection. */
+    private val gm = GmTransport(
+        bridge, GmInbox(context, db, bridge), GmSender(context, db.gmDao(), dao, bridge, scope, events::sendFailed), scope,
+    )
 
     private val accessServices = AccessBuild.services(context, secrets, scope)
     /** Where AI comes from: trial, subscription, the user's own key, or none. */
@@ -125,16 +144,12 @@ class AppContainer(val context: Context) {
     /** Play Integrity for the trial; warmed when a screen that can start it opens. */
     val trialCheck = accessServices.attestation
     val ai = AiService(settings, secrets, accessServices.managedAi)
-    val policy = ChatPolicy(dao, messaging, contacts)
-    val budget = BudgetManager(dao, policy)
-    val tutor = Tutor(ai, settings, budget, dao, access)
-    val translations: TranslationManager = TranslationManager(dao, tutor, policy, messaging, settings, access)
+    /** The user's own messages, as the inbox, chats, notifications and share targets work on them. */
+    val live = LiveWorkspace(Workspace.live(this, gm))
     /** Recent conversations in the system share sheet and launcher, and behind notifications. */
-    val shortcuts = ConversationShortcuts(context, messaging, contacts, dao)
-    val notifier: Notifier = Notifier(context, messaging, contacts, dao, settings, policy, translations, shortcuts)
+    val shortcuts = ConversationShortcuts(context, live, contacts, dao)
+    val notifier: Notifier = Notifier(context, live, contacts, dao, settings, shortcuts)
     val smart = SmartLinks()
-    /** The user's own messages, as the inbox and chats work on them. */
-    val live = Workspace(this, demo = false, dao, messaging, sender, bridge, contacts, policy, budget, tutor, translations)
 
     private val demoLock = Any()
     private var demo: DemoSession? = null

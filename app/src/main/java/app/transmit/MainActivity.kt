@@ -232,6 +232,8 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
     }
     val start = remember { if (loaded.onboarded) Routes.HOME else Routes.ONBOARDING }
     val nav = rememberNavController()
+    // The user's own messages, through the transport in use.
+    val live by c.live.workspace.collectAsStateWithLifecycle()
     var pendingShare by rememberSaveable(stateSaver = PendingShareSaver) { mutableStateOf<PendingShare?>(null) }
 
     /** Opens [threadId] with [share] in the compose box. */
@@ -251,7 +253,8 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
         when (r) {
             is NavRequest.Thread -> nav.openChat(r.threadId)
             is NavRequest.Compose -> {
-                val id = runCatching { withContext(Dispatchers.IO) { c.messaging.threadIdFor(r.recipients) } }.getOrNull()
+                val inbox = c.live.current.messaging
+                val id = runCatching { withContext(Dispatchers.IO) { inbox.threadIdFor(r.recipients) } }.getOrNull()
                 if (id != null) {
                     openWithShare(id, r.share)
                 } else {
@@ -262,7 +265,8 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
             }
             is NavRequest.ShareToThread -> {
                 // A shortcut can outlive its conversation; then the user picks another.
-                val exists = runCatching { withContext(Dispatchers.IO) { c.messaging.recipientsForThread(r.threadId).isNotEmpty() } }.getOrDefault(false)
+                val inbox = c.live.current.messaging
+                val exists = runCatching { withContext(Dispatchers.IO) { inbox.recipientsForThread(r.threadId).isNotEmpty() } }.getOrDefault(false)
                 if (exists) openWithShare(r.threadId, r.share) else pickFor(r.share)
             }
             NavRequest.Plans -> nav.navigate(Routes.PLANS) { launchSingleTop = true }
@@ -301,7 +305,7 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
         }
         composable(Routes.HOME) {
             HomeScreen(
-                vm = viewModel { HomeViewModel(c.live) },
+                vm = viewModel { HomeViewModel(live) },
                 onOpen = { nav.navigate(Routes.chat(it)) },
                 onNew = { nav.navigate(Routes.newChat()) },
                 onSettings = { nav.navigate(Routes.settings()) },
@@ -352,7 +356,7 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
             val threadId = entry.arguments?.getLong("threadId") ?: return@composable
             // Only a share meant for this conversation, so one still being placed can't leak into it.
             val share = remember { pendingShare?.takeIf { it.threadId == threadId }?.share?.also { pendingShare = null } }
-            val vm = viewModel { ChatViewModel(c.live, threadId, share?.text, share?.attachments.orEmpty()) }
+            val vm = viewModel { ChatViewModel(live, threadId, share?.text, share?.attachments.orEmpty()) }
             ChatScreen(
                 vm, onBack = { if (!nav.popBackStack()) onExit() }, onPair = { nav.navigate(Routes.pair()) },
                 onPlans = openPlans, onOwnKey = { nav.navigate(Routes.settings(ownKey = true)) },
@@ -362,7 +366,7 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
             // "New group" in the share picker: backing out returns there, share and all.
             val fromPicker = remember { nav.previousBackStackEntry?.destination?.route == Routes.SHARE }
             NewChatScreen(
-                viewModel { NewChatViewModel(c) },
+                viewModel { NewChatViewModel(live) },
                 share = pendingShare?.takeIf { it.threadId == null }?.share,
                 startInGroupMode = entry.arguments?.getBoolean("group") == true,
                 onBack = {
@@ -384,7 +388,7 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
                 return@composable
             }
             SharePickerScreen(
-                vm = viewModel { SharePickerViewModel(c) },
+                vm = viewModel { SharePickerViewModel(live) },
                 share = share,
                 onCancel = {
                     val external = pendingShare?.share?.fromOtherApp != false

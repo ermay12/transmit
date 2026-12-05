@@ -1,15 +1,19 @@
 package app.transmit.demo
 
 import app.transmit.messaging.DeliveryStatus
+import app.transmit.messaging.LinkState
 import app.transmit.messaging.Reaction
+import app.transmit.messaging.TransportException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -101,5 +105,32 @@ class DemoInboxTest {
         val inbox = DemoInbox(backgroundScope)
         assertTrue(inbox.synced.first())
         assertTrue(inbox.canRead())
+        assertEquals(LinkState.Connected(), inbox.connection.value)
+        assertFalse(inbox.capabilities.newChats)
+    }
+
+    /** Notifications and share targets read the demo as they read a real inbox; it starts no chats of its own. */
+    @Test
+    fun unreadAndChatsByRecipientsComeFromTheSamples() = runTest {
+        val inbox = DemoInbox(backgroundScope)
+        val unread = DemoChats.chats.first { it.unread }
+        assertTrue(unread.threadId in inbox.unreadThreadIds())
+        assertTrue(inbox.unreadIncoming(unread.threadId).isNotEmpty())
+        inbox.markThreadRead(unread.threadId)
+        assertFalse(unread.threadId in inbox.unreadThreadIds())
+        assertTrue(inbox.unreadIncoming(unread.threadId).isEmpty())
+
+        assertEquals(unread.threadId, inbox.threadIdFor(unread.people))
+        assertThrows(TransportException::class.java) { runBlocking { inbox.threadIdFor(listOf("+15555550199", "+15555550198", "+15555550197")) } }
+    }
+
+    /** A reply points at the message it quotes by its key, as with any transport. */
+    @Test
+    fun aReplyKeepsTheQuotedKey() = runTest {
+        val inbox = DemoInbox(backgroundScope)
+        val thread = DemoChats.chats.first().threadId
+        val quoted = inbox.messages(thread, 100).first()
+        val sent = inbox.sendToThread(thread, "¡Claro!", replyTo = quoted.key)
+        assertEquals(quoted.key, inbox.message(sent.key)!!.replyTo)
     }
 }

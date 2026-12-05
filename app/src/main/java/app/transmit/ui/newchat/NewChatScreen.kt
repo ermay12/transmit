@@ -64,11 +64,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.transmit.AppContainer
+import app.transmit.Workspace
 import app.transmit.R
 import app.transmit.Share
 import app.transmit.data.PhoneContact
-import app.transmit.gm.NotConnectedException
+import app.transmit.messaging.TransportUnavailable
 import app.transmit.messaging.PhoneNumbers
 import app.transmit.ui.components.Avatar
 import app.transmit.ui.rememberAllowContacts
@@ -80,7 +80,8 @@ import kotlinx.coroutines.withContext
 
 data class Recipient(val address: String, val label: String)
 
-class NewChatViewModel(private val c: AppContainer) : ViewModel() {
+/** [c] is the live workspace: new chats start on the transport in use. */
+class NewChatViewModel(private val c: Workspace) : ViewModel() {
     val contacts = MutableStateFlow<List<PhoneContact>?>(null)
     /** Contacts aren't asked for during setup; this screen asks. */
     val canReadContacts = MutableStateFlow(c.contacts.canRead())
@@ -144,7 +145,7 @@ fun NewChatScreen(vm: NewChatViewModel, share: Share?, startInGroupMode: Boolean
             runCatching { vm.threadFor(list.map { it.address }) }
                 .onSuccess(onOpen)
                 .onFailure { e ->
-                    snackbar.showSnackbar(if (e is NotConnectedException) "Connect to Google Messages to start a new chat" else e.message ?: "Couldn't start the chat")
+                    snackbar.showSnackbar((e as? TransportUnavailable)?.startChatMessage ?: e.message ?: "Couldn't start the chat")
                 }
         }
     }

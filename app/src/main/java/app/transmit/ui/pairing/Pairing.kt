@@ -60,6 +60,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.transmit.gm.BridgeService
 import app.transmit.gm.BridgeState
 import app.transmit.gm.GmBridge
+import app.transmit.messaging.LinkIssue
+import app.transmit.messaging.LinkState
 import app.transmit.ui.components.StatusBanner
 
 /**
@@ -239,24 +241,28 @@ private fun Numbered(steps: List<String>) {
     }
 }
 
-/** A strip explaining why messages may not be flowing, with the fix when there is one. */
+/**
+ * A strip explaining why messages may not be flowing, with the fix when there is one. Its copy is Google Messages':
+ * only that link is ever unlinked, lost or troubled while the inbox shows (an SMS link is connected for as long as SMS
+ * mode lasts, and the demo's always is), so for those this shows nothing.
+ */
 @Composable
-fun BridgeBanner(state: BridgeState, onPair: () -> Unit, onUseHere: () -> Unit, modifier: Modifier = Modifier) {
+fun LinkBanner(state: LinkState, onPair: () -> Unit, onUseHere: () -> Unit, modifier: Modifier = Modifier) {
     data class Content(val icon: ImageVector, val title: String, val body: String?, val action: String?, val onAction: (() -> Unit)?)
     val pair = stringResource(R.string.bridge_pair)
     val content = when (state) {
-        BridgeState.Unpaired -> Content(Icons.Default.Link, stringResource(R.string.pair_title), stringResource(R.string.bridge_unpaired_body), pair, onPair)
-        is BridgeState.LoggedOut -> Content(Icons.Default.PhonelinkErase, stringResource(R.string.bridge_logged_out_title), state.reason, pair, onPair)
-        is BridgeState.Connected -> when {
-            state.inactive -> Content(
+        LinkState.Unlinked -> Content(Icons.Default.Link, stringResource(R.string.pair_title), stringResource(R.string.bridge_unpaired_body), pair, onPair)
+        is LinkState.Lost -> Content(Icons.Default.PhonelinkErase, stringResource(R.string.bridge_logged_out_title), state.reason, pair, onPair)
+        is LinkState.Connected -> when (val issue = state.issue) {
+            LinkIssue.InUseElsewhere -> Content(
                 Icons.Default.Devices, stringResource(R.string.bridge_inactive_title), stringResource(R.string.bridge_inactive_body),
                 stringResource(R.string.bridge_use_here), onUseHere,
             )
-            !state.phoneResponding -> Content(Icons.Default.CloudOff, stringResource(R.string.bridge_phone_title), stringResource(R.string.bridge_phone_body), null, null)
-            state.trouble != null -> Content(Icons.Default.Sync, state.trouble, null, null, null)
-            else -> null
+            LinkIssue.PhoneSilent -> Content(Icons.Default.CloudOff, stringResource(R.string.bridge_phone_title), stringResource(R.string.bridge_phone_body), null, null)
+            is LinkIssue.Trouble -> Content(Icons.Default.Sync, issue.text, null, null, null)
+            null -> null
         }
-        BridgeState.Connecting, is BridgeState.Pairing -> null
+        LinkState.Connecting, LinkState.Linking -> null
     } ?: return
     StatusBanner(content.icon, content.title, content.body, content.action, content.onAction, modifier)
 }

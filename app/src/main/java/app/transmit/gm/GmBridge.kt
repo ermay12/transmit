@@ -21,6 +21,7 @@ import app.transmit.gm.proto.Settings
 import app.transmit.messaging.Message
 import app.transmit.messaging.NewReaction
 import app.transmit.messaging.PhoneNumbers
+import app.transmit.messaging.TransportUnavailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +65,9 @@ sealed interface BridgeState {
     data class LoggedOut(val reason: String) : BridgeState
 }
 
-class NotConnectedException : GmException("Not connected to Google Messages")
+class NotConnectedException : GmException("Not connected to Google Messages"), TransportUnavailable {
+    override val startChatMessage = "Connect to Google Messages to start a new chat"
+}
 
 /**
  * Why a Google-account pairing failed, as a fixed word for [Analytics.pairingFailed]: never the exception's message,
@@ -108,9 +111,10 @@ class GmBridge(
      * pairing goes, so Google's cookies are never kept anywhere but the encrypted pairing.
      */
     private val clearWebSignIn: () -> Unit = {},
-) : Link {
+) {
     private val _state = MutableStateFlow<BridgeState>(if (secrets.has(AUTH_KEY)) BridgeState.Connecting else BridgeState.Unpaired)
-    override val state: StateFlow<BridgeState> = _state
+    /** Pairing and the connection in full; the inbox and chats see it as a [app.transmit.messaging.LinkState]. */
+    val state: StateFlow<BridgeState> = _state
 
     @Volatile private var client: GmClient? = null
     private val events = Channel<GmEvent>(Channel.UNLIMITED)
@@ -131,7 +135,7 @@ class GmBridge(
      * cache means "still loading", not "no conversations": right after pairing that can take a while.
      */
     private val _synced = MutableStateFlow(false)
-    override val synced: StateFlow<Boolean> = _synced
+    val synced: StateFlow<Boolean> = _synced
 
     /**
      * Messages that reached the phone while Transmit wasn't listening (offline, or between two connections), by id,
@@ -312,7 +316,7 @@ class GmBridge(
     }
 
     /** Makes this the active Messages for Web session again after another took over. */
-    override fun useHere() {
+    fun useHere() {
         val c = client ?: return
         scope.launch {
             runCatching { c.claimActiveSession() }
@@ -451,7 +455,7 @@ class GmBridge(
         if (existing != null && outgoing && !isOld) noticeReactions(threadId, existing, msg)
         if (existing == null && !outgoing) {
             if (!isOld) {
-                onIncoming(threadId, listOf(Message.key(msg.messageID)))
+                onIncoming(threadId, listOf(GmMapping.key(msg.messageID)))
             } else if (!read && missedAfter.let { it != null && msg.timestamp / 1000 > it }) {
                 // Came while Transmit couldn't hear: notified once the sync has what the phone read meanwhile. Not
                 // right after pairing, nor older than the cache, when it's history (unread history the phone replays).
@@ -492,7 +496,7 @@ class GmBridge(
             .filter { !it.read && !it.outgoing && now - it.timestamp < MISSED_MAX_AGE_MS && !isOnScreen(it.threadId) }
             .sortedBy { it.timestamp }
             .groupBy { it.threadId }
-            .forEach { (threadId, rows) -> onIncoming(threadId, rows.map { Message.key(it.messageId) }) }
+            .forEach { (threadId, rows) -> onIncoming(threadId, rows.map { GmMapping.key(it.messageId) }) }
     }
 
     private suspend fun newestCachedMs(): Long? = gmDao.latestMessages().maxOfOrNull { it.timestamp }
@@ -518,7 +522,7 @@ class GmBridge(
         for (p in gmDao.messagesWithTmpId(msg.tmpID)) {
             if (p.messageId == msg.messageID) continue
             runCatching { GmMessage.parseFrom(p.proto) }.getOrNull()?.let(replaced::add)
-            dao.copyTranslations(Message.key(p.messageId), Message.key(msg.messageID))
+            dao.copyTranslations(GmMapping.key(p.messageId), GmMapping.key(msg.messageID))
             gmDao.deleteMessage(p.messageId)
         }
         if (replaced.isNotEmpty()) {
@@ -532,7 +536,7 @@ class GmBridge(
     }
 
     private suspend fun dropPlaceholderTranslations() =
-        runCatching { dao.deleteOrphanPlaceholderTranslations(Message.key(PLACEHOLDER)) }.onFailure { Log.w(TAG, "Cleanup failed", it) }
+        runCatching { dao.deleteOrphanPlaceholderTranslations(GmMapping.key(PLACEHOLDER)) }.onFailure { Log.w(TAG, "Cleanup failed", it) }
 
     /**
      * [msg] keeping attachments the phone left out of it. Its copy of a photo Transmit sent often has

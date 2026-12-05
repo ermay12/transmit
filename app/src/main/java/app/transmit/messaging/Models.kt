@@ -49,7 +49,10 @@ data class Photomoji(val image: String?)
  */
 data class NewReaction(val target: String, val emoji: String, val from: String, val photomoji: Boolean)
 
-/** A message in a Google Messages conversation. [key] is stable: "g" + the phone's message id. */
+/**
+ * A message in a conversation. [key] is stable and unique across transports; only the transport that made it knows its
+ * shape (Google Messages: "g" + the phone's message id).
+ */
 data class Message(
     val key: String,
     val id: Long,
@@ -79,12 +82,6 @@ data class Message(
     val replyable: Boolean = false,
 ) {
     val hasText get() = body.isNotBlank()
-    /** The phone's id for this message. */
-    val messageId get() = key.removePrefix("g")
-
-    companion object {
-        fun key(messageId: String) = "g$messageId"
-    }
 }
 
 data class Conversation(

@@ -34,8 +34,6 @@ import app.transmit.data.db.TranslationEntity
 import app.transmit.data.db.TranslationOrigin
 import app.transmit.smart.Otp
 import app.transmit.smart.SmartLinks
-import app.transmit.gm.NotConnectedException
-import app.transmit.gm.PhoneNotRespondingException
 import app.transmit.messaging.AttachmentTooLargeException
 import app.transmit.messaging.DeliveryStatus
 import app.transmit.messaging.Message
@@ -43,6 +41,7 @@ import app.transmit.messaging.OutgoingAttachment
 import app.transmit.messaging.PhoneNumbers
 import app.transmit.messaging.Reaction
 import app.transmit.messaging.Reactions
+import app.transmit.messaging.TransportUnavailable
 import app.transmit.speech.ReadAloud
 import app.transmit.speech.SpeechText
 import app.transmit.speech.Spoken
@@ -148,9 +147,6 @@ data class Quote(
     /** Not among the cached messages: older than they go back, or deleted. */
     val missing: Boolean = false,
 ) {
-    /** The phone's id, which a reply points at. */
-    val messageId get() = key.removePrefix("g")
-
     /** Its text, or for a message without any, what kind of attachment it is. */
     val summary: String
         get() = when {
@@ -888,16 +884,23 @@ class ChatViewModel(
         viewModelScope.launch { runCatching { c.sender.retry(m) }.onFailure { toast(sendError(it)) } }
     }
 
-    /** MMS downloads happen on the phone; Google Messages for Web can't trigger one. */
+    /**
+     * Downloads MMS [m], shown as downloading until it's in. Where only the phone can (Google Messages), the transport
+     * says what to do instead.
+     */
     fun download(m: Message) {
-        toast("Open Google Messages on your phone to download this message")
+        viewModelScope.launch {
+            runCatching { c.messaging.download(m) }
+                .onSuccess { downloading.update { it + m.key } }
+                .onFailure { toast(it.message ?: "Couldn't download this message") }
+        }
     }
 
-    fun simLabel(subId: Int): String? = null
+    fun simLabel(subId: Int): String? = c.messaging.simLabel(subId)
 
-    val bridge = c.bridge.state
+    val link = c.link.connection
 
-    fun useHere() = c.bridge.useHere()
+    fun useHere() = c.link.useHere()
 
     /** Installed from Google Play, so the free week and subscriptions can be offered. */
     val canBuy get() = c.purchases.available
@@ -1073,7 +1076,7 @@ class ChatViewModel(
                 val targetText = st.target.takeIf { it.isNotBlank() && !st.stale && !off }
                 val romanized = targetText?.let { st.reading?.takeIf { r -> r.first == st.target }?.second ?: romanCache[it.trim()] }
                 // Stored before the message appears, so it never shows untranslated first.
-                c.sender.sendToThread(threadId, st.native, st.attachments, replyTo = st.replyTo?.messageId) { key ->
+                c.sender.sendToThread(threadId, st.native, st.attachments, replyTo = st.replyTo?.key) { key ->
                     if (targetText != null && eff != null) c.translations.storeSelf(key, threadId, eff.target, targetText, romanized)
                 }
                 if (!c.demo) Analytics.firstMessageSent(translated = targetText != null)
@@ -1088,8 +1091,8 @@ class ChatViewModel(
 
     private fun sendError(e: Throwable, verb: String = "send"): String = when (e) {
         is AttachmentTooLargeException -> e.message.orEmpty()
-        is NotConnectedException -> "Not connected to Google Messages"
-        is PhoneNotRespondingException -> e.message.orEmpty()
+        // Not connected, the phone silent: the transport's message says so in full.
+        is TransportUnavailable -> e.message.orEmpty()
         else -> "Couldn't $verb: ${e.message}"
     }
 

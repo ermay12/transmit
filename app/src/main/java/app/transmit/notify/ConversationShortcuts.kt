@@ -12,11 +12,13 @@ import app.transmit.MainActivity
 import app.transmit.data.ContactsRepository
 import app.transmit.data.chatTitle
 import app.transmit.data.db.TransmitDao
-import app.transmit.gm.GmInbox
+import app.transmit.transport.LiveWorkspace
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -26,23 +28,30 @@ import kotlinx.coroutines.sync.withLock
 /**
  * Conversations as shortcuts. The most recent ones are kept published as sharing shortcuts, so they
  * show in the system share sheet (Direct Share) and the launcher's long-press menu. Conversation
- * notifications use the same shortcuts. Calls block; make them off the main thread.
+ * notifications use the same shortcuts. Calls block; make them off the main thread. They are the conversations of the
+ * transport in use ([live]); a change of mode publishes the other transport's.
  */
 class ConversationShortcuts(
     private val context: Context,
-    private val repo: GmInbox,
+    private val live: LiveWorkspace,
     private val contacts: ContactsRepository,
     private val dao: TransmitDao,
 ) {
+    private val repo get() = live.current.messaging
+
     /** What was published last, so an unchanged list doesn't call the system again. */
     private var published: List<String>? = null
     private val lock = Mutex()
 
     /** Keeps the recent conversations published as messages, chat names and archiving change. [scope] runs on IO. */
-    @OptIn(FlowPreview::class)
+    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
     fun start(scope: CoroutineScope) {
         scope.launch {
-            merge(repo.changes, dao.allChatSettings().map { }, contacts.version.map { })
+            // The workspace itself too: a change of mode brings the other transport's conversations.
+            merge(
+                live.workspace.flatMapLatest { it.messaging.changes }, live.workspace.map { },
+                dao.allChatSettings().map { }, contacts.version.map { },
+            )
                 .debounce(PUBLISH_DELAY_MS)
                 .collect { runCatching { publishRecent() }.onFailure { Log.w(TAG, "Couldn't publish share targets", it) } }
         }
