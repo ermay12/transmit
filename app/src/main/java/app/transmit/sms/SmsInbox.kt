@@ -604,8 +604,9 @@ internal class SmsInbox(
         try {
             resolver.query(uri, projection, selection, args, order)
         } catch (e: Exception) {
-            // Without the role (it was just given away), or a column a vendor's provider lacks.
-            Log.w(TAG, "Query failed: $uri (${e.javaClass.simpleName})")
+            // Without the role (it was just given away), or a column a vendor's provider lacks. Not the whole URI: it
+            // can hold a phone number.
+            Log.w(TAG, "Query failed: ${uri.authority}/${uri.pathSegments.firstOrNull().orEmpty()} (${e.javaClass.simpleName})")
             null
         }
 

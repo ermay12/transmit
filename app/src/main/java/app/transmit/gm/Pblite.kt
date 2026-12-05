@@ -88,7 +88,7 @@ object Pblite {
     }
 
     private fun decodeOne(fd: FieldDescriptor, value: JsonElement, parent: Message.Builder): Any {
-        fun prim(): JsonPrimitive = value as? JsonPrimitive ?: throw PbliteException("expected a primitive for ${fd.fullName}, got $value")
+        fun prim(): JsonPrimitive = value as? JsonPrimitive ?: throw PbliteException("expected a primitive for ${fd.fullName}, got ${value::class.simpleName}")
         fun str(): String = prim().takeIf { it.isString }?.content ?: throw PbliteException("expected a string for ${fd.fullName}")
         fun num(): String = prim().content
         return when (fd.javaType) {

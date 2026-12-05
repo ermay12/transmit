@@ -168,7 +168,8 @@ class GmBridge(
                 } catch (ex: CancellationException) {
                     throw ex
                 } catch (ex: Exception) {
-                    Log.e(TAG, "Handling $e failed", ex)
+                    // The event's kind only: printed whole, it would put message text and phone numbers in the log.
+                    Log.e(TAG, "Handling ${e::class.simpleName} failed", ex)
                 }
             }
         }
