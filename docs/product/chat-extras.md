@@ -52,8 +52,8 @@ The reference is Google Messages on Android 17.
 - **No toast.** The switch shows its own state, so the "Auto-translate on/off" toast goes. For TalkBack, the switch
   has a role and a state description ("Auto-translate, on"). A long-press shows the tooltip "Auto-translate".
 - **Turning it on translates the recent messages.** It translates the newest messages the same way opening a chat
-  does: the same count (the "Translate on open" setting, `backfillCount`; for managed users the fixed managed value)
-  and the same rules (sent messages only if "Translate my sent messages" is on). It skips any message that already
+  does: the same messages (since 1.1.0, those on screen and near it; the "Translate on open" count is gone, see
+  `sms-mode.md`, "Translation") and the same rules (sent messages only if "Translate my sent messages" is on). It skips any message that already
   has a translation. Bubbles waiting for a translation show the existing pending treatment (add a subtle shimmer if
   there is none). A translation that arrives replaces the original with a short crossfade.
 - **Turning it off returns the chat to the user's native language** (the user's correction, 2026-11-20). Every

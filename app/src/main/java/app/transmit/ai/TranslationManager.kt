@@ -14,6 +14,11 @@ import app.transmit.smart.Otp
 import app.transmit.messaging.Message
 import app.transmit.messaging.Inbox
 import app.transmit.messaging.Reactions
+import app.transmit.ai.TranslationScheduler.Tier
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -21,7 +26,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import java.util.concurrent.ConcurrentHashMap
 
-/** Decides what to translate, batches requests, dedupes in-flight work and stores the results. */
+/**
+ * Decides what to translate, batches requests, dedupes in-flight work and stores the results. Automatic work goes
+ * through one [TranslationScheduler]: the open chat's messages on screen first, then the inbox's previews on screen,
+ * then anything else (notifications, the demo's chats).
+ */
 class TranslationManager(
     private val dao: TransmitDao,
     private val tutor: Tutor,
@@ -29,6 +38,8 @@ class TranslationManager(
     private val repo: Inbox,
     private val settings: SettingsRepository,
     private val access: AccessManager,
+    /** Where the scheduler's workers run: work that has started finishes even when the screen that asked has gone. */
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     sealed interface Event {
         val threadId: Long
@@ -80,21 +91,190 @@ class TranslationManager(
     fun expectsAutoTranslation(m: Message, s: AppSettings): Boolean =
         isAutoTranslatable(m) && (!m.outgoing || s.translateOutgoing) && m.key !in _failed.value && access.access.value?.canUseAi == true
 
-    /** The messages automatic translation covers: the newest few translatable ones. */
-    fun autoCandidates(messages: List<Message>, s: AppSettings): List<Message> = newestForAuto(messages, s)
+    /**
+     * The messages automatic translation covers in an open chat: the auto-translatable ones on screen and near it
+     * ([inView]), sent ones only with [AppSettings.translateOutgoing], most important first.
+     */
+    fun autoCandidates(messages: List<Message>, s: AppSettings, onScreen: List<String>?): List<Message> = candidatesInView(messages, s, onScreen)
 
-    /** Opening a chat, and switching its auto-translate on, both translate its newest messages this way. */
-    suspend fun autoTranslate(threadId: Long, messages: List<Message>) {
+    private val scheduler = TranslationScheduler<Work>(scope) { batch -> runBatch(batch) }
+
+    /** What the scheduler runs. Each kind batches with its own kind, in one chat and language. */
+    private sealed interface Work {
+        val threadId: Long
+        val key: String
+        val lang: Language
+
+        /**
+         * [message] as the screen has it, or null to read it here; [context], the chat's messages around it, or null
+         * to read the ones before it from what's already on the device.
+         */
+        class Translate(
+            override val threadId: Long, override val key: String, override val lang: Language, val message: Message?, val context: List<Message>?,
+        ) : Work
+
+        data class Romanize(override val threadId: Long, override val key: String, override val lang: Language) : Work
+
+        data class Characters(override val threadId: Long, override val key: String, override val lang: Language) : Work
+    }
+
+    private fun task(w: Work): TranslationScheduler.Task<Work> = when (w) {
+        is Work.Translate -> TranslationScheduler.Task("${w.key}|${w.lang.code}", "t|${w.threadId}|${w.lang.code}", TRANSLATE_BATCH, w)
+        is Work.Romanize -> TranslationScheduler.Task("${w.key}|${w.lang.code}|r", "r|${w.threadId}|${w.lang.code}", ROMANIZE_BATCH, w)
+        is Work.Characters -> TranslationScheduler.Task("${w.key}|${w.lang.code}|c", "c|${w.threadId}|${w.lang.code}", ROMANIZE_BATCH, w)
+    }
+
+    private suspend fun runBatch(batch: List<Work>) {
+        val first = batch.first()
+        try {
+            when (first) {
+                is Work.Translate -> translateBatch(first.threadId, first.lang, batch.filterIsInstance<Work.Translate>())
+                is Work.Romanize -> romanize(first.threadId, batch.map { it.key }, first.lang, auto = true)
+                is Work.Characters -> toCharacters(first.threadId, batch.map { it.key }, first.lang, auto = true)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("Translations", "Automatic translation failed", e)
+        }
+    }
+
+    /** [items], all in [threadId], translated into [lang] as one request, then romanized where that's automatic. */
+    private suspend fun translateBatch(threadId: Long, lang: Language, items: List<Work.Translate>) {
         val s = aiSettings()
         val eff = policy.effective(threadId, s)
-        if (!eff.autoTranslate) return
-        val candidates = autoCandidates(messages, s)
-        translate(threadId, candidates, messages, eff.target, s, auto = true)
-        // The user's own pinyin or romaji among as many of the newest messages, where the chat shows characters.
-        val newest = messages.filter { isTranslatable(it) }.sortedByDescending { it.date }.take(s.backfillCount)
-        toCharacters(threadId, newest.filter { it.outgoing }.map { it.key }, eff.target, auto = true)
-        // Also covers translations made before their romanization was shown.
-        if (s.romanizesAutomatically(eff.target)) romanize(threadId, candidates.map { it.key }, eff.target, auto = true)
+        // The chat's switch or language changed while this waited.
+        if (!eff.autoTranslate || eff.target.code != lang.code) return
+        val messages = items.mapNotNull { it.message ?: repo.message(it.key) }
+            .filter { isAutoTranslatable(it) && (!it.outgoing || s.translateOutgoing) }
+        if (messages.isEmpty()) return
+        // Only what's on the device already: a preview or a notification mustn't make the phone fetch the thread.
+        val context = items.firstNotNullOfOrNull { it.context }
+            ?: (repo.messages(threadId, s.contextMessages + 2, beforeMs = messages.minOf { it.date }) + messages)
+        translate(threadId, messages, context, lang, s, auto = true)
+        // Before a notification is updated, which shows the romanization when that's all the user reads.
+        if (s.romanizesAutomatically(lang)) romanize(threadId, messages.map { it.key }, lang, auto = true)
+    }
+
+    /** The latest call for each source: one still working out its tasks when a newer one came leaves them be. */
+    private val generations = HashMap<String, Long>()
+    /** Sources whose next tasks include ones that failed before. */
+    private val retries = HashSet<String>()
+
+    private fun nextGeneration(source: String): Long = synchronized(generations) {
+        ((generations[source] ?: 0L) + 1).also { generations[source] = it }
+    }
+
+    /**
+     * Hands [source]'s [work] to the scheduler, unless a later call for it came in meanwhile. Work whose last try
+     * failed (its flag) waits for a call that asked to retry, so scrolling alone doesn't ask again and again.
+     */
+    private fun submit(source: String, gen: Long, tier: Tier, work: List<Pair<Work, Boolean>>) {
+        synchronized(generations) {
+            if (generations[source] != gen) return
+            val retry = retries.remove(source)
+            scheduler.set(source, tier, work.filter { (_, failedBefore) -> retry || !failedBefore }.map { task(it.first) })
+        }
+    }
+
+    /**
+     * The open chat [threadId]: translates the messages on screen, newest first, then those either side ([inView]),
+     * as [messages] (the chat's list) has them. [onScreen] is the keys of the bubbles on screen, newest first: null
+     * until the list has been laid out, empty once the chat isn't showing. Each call replaces the last, so what
+     * scrolled far away and hasn't started is dropped. In the same range, the user's own pinyin or romaji is written
+     * in characters where the chat shows them, and translations get their romanization where that's automatic.
+     * [retryFailed] asks again for messages whose last try failed (a reload, a settings change); scrolling doesn't.
+     */
+    suspend fun autoTranslate(threadId: Long, messages: List<Message>, onScreen: List<String>?, retryFailed: Boolean = true) {
+        val source = chatSource(threadId)
+        val gen = nextGeneration(source)
+        if (retryFailed) synchronized(generations) { retries += source }
+        val s = aiSettings()
+        val eff = policy.effective(threadId, s)
+        if (!eff.autoTranslate || !aiAvailable()) return submit(source, gen, Tier.CHAT, emptyList())
+        val lang = eff.target
+        val view = inView(messages, onScreen)
+        val candidates = view.filter { autoTranslatable(it) && (!it.outgoing || s.translateOutgoing) }.mapTo(HashSet()) { it.key }
+        val r = lang.romanization
+        // The user's own pinyin or romaji, where the chat shows characters.
+        val own = if (r == null || s.scriptDisplay(lang) == ScriptDisplay.ROMANIZED) emptySet()
+        else view.filter { it.outgoing && translatable(it) }.mapTo(HashSet()) { it.key }
+        if (candidates.isEmpty() && own.isEmpty()) return submit(source, gen, Tier.CHAT, emptyList())
+        val stored = dao.translations((candidates + own).toList(), lang.code).associateBy { it.msgKey }
+        val roman = s.romanizesAutomatically(lang)
+        val failed = _failed.value
+        val romanFailed = _romanFailed.value
+        val tried = _conversions.value.tried
+        val work = ArrayList<Pair<Work, Boolean>>()
+        for (m in view) {
+            val t = stored[m.key]
+            if (m.key in candidates) {
+                if (t == null) {
+                    work += Work.Translate(threadId, m.key, lang, m, messages) to (m.key in failed)
+                } else if (roman && t.romanized == null && t.origin != TranslationOrigin.SAME && t.text.isNotBlank()) {
+                    // Also covers translations made before their romanization was shown.
+                    work += Work.Romanize(threadId, m.key, lang) to (m.key in romanFailed)
+                }
+            }
+            if (r != null && m.key in own && t?.origin == TranslationOrigin.SELF && m.key !in tried && Scripts.isRomanized(t.text, r)) {
+                work += Work.Characters(threadId, m.key, lang) to false
+            }
+        }
+        submit(source, gen, Tier.CHAT, work)
+    }
+
+    /** The chat [threadId] has gone: what it asked for and hasn't started is dropped. */
+    fun leaveChat(threadId: Long) {
+        val source = chatSource(threadId)
+        nextGeneration(source)
+        scheduler.clear(source)
+    }
+
+    /** One inbox row's preview: [key] is the message it shows (for a reaction, the message reacted to). */
+    data class Preview(val threadId: Long, val key: String)
+
+    /**
+     * The inbox's [previews] on screen, top first, translated in that order as opening each chat would translate
+     * them (sent ones only with [AppSettings.translateOutgoing]), so the inbox reads in the language being practiced
+     * before any chat is opened. Each call replaces the last: an empty list once the inbox isn't showing. A message
+     * not on the device yet is skipped; right after pairing, the phone sends it a moment after the conversation, and
+     * the inbox asks again when it comes. One whose translation failed isn't asked for again from here.
+     */
+    suspend fun translateInbox(previews: List<Preview>) {
+        val gen = nextGeneration(INBOX)
+        if (previews.isEmpty() || !aiAvailable()) return submit(INBOX, gen, Tier.INBOX, emptyList())
+        val s = aiSettings()
+        val failed = _failed.value
+        val work = previews.distinctBy { it.key }.mapNotNull { p ->
+            val eff = policy.effective(p.threadId, s)
+            if (!eff.autoTranslate) return@mapNotNull null
+            val m = repo.message(p.key) ?: return@mapNotNull null
+            if (!isAutoTranslatable(m) || (m.outgoing && !s.translateOutgoing) || m.key in failed) return@mapNotNull null
+            if (dao.translation(m.key, eff.target.code) != null) return@mapNotNull null
+            Work.Translate(p.threadId, m.key, eff.target, m, null) to false
+        }
+        submit(INBOX, gen, Tier.INBOX, work)
+    }
+
+    /** The inbox isn't showing: its previews that haven't started are dropped. */
+    fun leaveInbox() {
+        nextGeneration(INBOX)
+        scheduler.clear(INBOX)
+    }
+
+    /**
+     * [messages] of [threadId] translated in the background, newest first, after anything on screen: the demo's
+     * sample chats, which stand in for history translated as it arrived.
+     */
+    suspend fun translateInBackground(threadId: Long, messages: List<Message>) {
+        val source = "background:$threadId"
+        val gen = nextGeneration(source)
+        val s = aiSettings()
+        val eff = policy.effective(threadId, s)
+        if (!eff.autoTranslate || !aiAvailable()) return submit(source, gen, Tier.OTHER, emptyList())
+        val todo = messages.filter { autoTranslatable(it) && (!it.outgoing || s.translateOutgoing) }.sortedByDescending { it.date }
+        val done = dao.translations(todo.map { it.key }, eff.target.code).mapTo(HashSet()) { it.msgKey }
+        submit(source, gen, Tier.OTHER, todo.filter { it.key !in done }.map { Work.Translate(threadId, it.key, eff.target, it, messages) to false })
     }
 
     /** A message that just came in, for its notification. A tapback's notification quotes the message it reacts to, so that's the one. */
@@ -110,28 +290,16 @@ class TranslationManager(
     }
 
     /**
-     * The inbox preview of [threadId]: its newest message, [key], translated as opening the chat would translate it
-     * (sent ones only with [AppSettings.translateOutgoing]), so the inbox reads in the language being practiced
-     * before any chat is opened. Does nothing without AI, or when it's already translated. False when the message
-     * isn't here yet (right after pairing, the phone sends it a moment after the conversation).
+     * [message] translated as opening its chat would translate it (sent ones only with
+     * [AppSettings.translateOutgoing]), and romanized where that's automatic. It waits its turn behind what's on
+     * screen, and this returns once it's done, or once the same message, already on its way, is.
      */
-    suspend fun translatePreview(threadId: Long, key: String): Boolean {
-        if (!aiAvailable()) return true
-        translateOne(threadId, repo.message(key) ?: return false)
-        return true
-    }
-
-    /** [message] translated as opening its chat would translate it: sent ones only with [AppSettings.translateOutgoing]. */
     private suspend fun translateOne(threadId: Long, message: Message) {
-        val key = message.key
         val s = aiSettings()
         if (message.outgoing && !s.translateOutgoing) return
         val eff = policy.effective(threadId, s)
-        if (!eff.autoTranslate || !isAutoTranslatable(message)) return
-        val recent = repo.messages(threadId, s.contextMessages + 2)
-        translate(threadId, listOf(message), recent, eff.target, s, auto = true)
-        // Before the notification is updated, which shows the romanization when that's all the user reads.
-        if (s.romanizesAutomatically(eff.target)) romanize(threadId, listOf(key), eff.target, auto = true)
+        if (!eff.autoTranslate || !isAutoTranslatable(message) || !aiAvailable()) return
+        scheduler.await(Tier.OTHER, listOf(task(Work.Translate(threadId, message.key, eff.target, message, null))))
     }
 
     /** User-initiated translation. Throws [AiBlockedException] / [AiException] for the UI to handle. */
@@ -173,7 +341,7 @@ class TranslationManager(
         try {
             // Placeholders and deleted messages have no message to go by; a placeholder's replacement gets its turn.
             val sent = todo.mapNotNull { t -> repo.message(t.msgKey)?.let { t to it.body } }
-            for (chunk in sent.chunked(12)) {
+            for (chunk in sent.chunked(ROMANIZE_BATCH)) {
                 val ids = chunk.indices.map { (it + 1).toString() }
                 val batch = tutor.toCharacters(ids.zip(chunk.map { it.first.text }), ids.zip(chunk.map { it.second }).toMap(), lang, threadId, overrideBudget)
                 chunk.forEachIndexed { i, (t, _) ->
@@ -220,7 +388,7 @@ class TranslationManager(
                     remote += t
                 }
             }
-            for (chunk in remote.takeIf { remoteAllowed }.orEmpty().chunked(12)) {
+            for (chunk in remote.takeIf { remoteAllowed }.orEmpty().chunked(ROMANIZE_BATCH)) {
                 val batch = tutor.romanize(chunk.mapIndexed { i, t -> (i + 1).toString() to t.text }, lang, threadId, overrideBudget)
                 chunk.forEachIndexed { i, t ->
                     val text = batch.texts[(i + 1).toString()] ?: return@forEachIndexed
@@ -270,7 +438,7 @@ class TranslationManager(
                     remaining += m
                 }
             }
-            for (chunk in remaining.sortedBy { it.date }.chunked(8)) {
+            for (chunk in remaining.sortedBy { it.date }.chunked(TRANSLATE_BATCH)) {
                 val items = chunk.mapIndexed { i, m -> (i + 1).toString() to m.body.trim() }
                 val purpose = if (chunk.all { it.outgoing }) Purpose.TRANSLATE_OUTGOING else Purpose.TRANSLATE_INCOMING
                 val context = PromptContext.lines(all, recipients(threadId, all), s.contextMessages, before = chunk.first())
@@ -325,14 +493,52 @@ class TranslationManager(
 
         fun autoTranslatable(m: Message): Boolean = translatable(m) && Otp.find(m.body) == null
 
+        private const val INBOX = "inbox"
+
+        private fun chatSource(threadId: Long) = "chat:$threadId"
+
+        /** Messages in one translation request. */
+        const val TRANSLATE_BATCH = 8
+        /** Texts in one romanization or characters request. */
+        const val ROMANIZE_BATCH = 12
+        /** Before the chat's list has been laid out, the newest this many messages stand in for those on screen. */
+        const val FIRST_SCREEN = 20
         /**
-         * The newest [AppSettings.backfillCount] auto-translatable messages ("Translate on open", fixed for managed
-         * AI), sent ones only with [AppSettings.translateOutgoing].
+         * Messages either side of those on screen that are worked on too, so the next ones are ready as the user
+         * scrolls (and their bubbles wait for them rather than flash their original). Queued work further away than
+         * this is dropped.
          */
-        fun newestForAuto(messages: List<Message>, s: AppSettings): List<Message> = messages
-            .filter { autoTranslatable(it) && (!it.outgoing || s.translateOutgoing) }
-            .sortedByDescending { it.date }
-            .take(s.backfillCount)
+        const val MARGIN = 10
+
+        /**
+         * The messages of an open chat that automatic work covers, most important first: those from the newest to the
+         * oldest on screen, newest first, then up to [MARGIN] older ones (where scrolling back leads), then up to
+         * [MARGIN] newer ones, nearest first. [onScreen] is the keys of the bubbles on screen; null before the list
+         * has been laid out, when the newest [FIRST_SCREEN] stand in for them. Keys that aren't messages (a day's
+         * heading) are ignored. [messages] may come in any order.
+         */
+        fun inView(messages: List<Message>, onScreen: Collection<String>?): List<Message> {
+            if (messages.isEmpty()) return emptyList()
+            val desc = messages.sortedByDescending { it.date }
+            val newest: Int
+            val oldest: Int
+            if (onScreen == null) {
+                newest = 0
+                oldest = minOf(FIRST_SCREEN, desc.size) - 1
+            } else {
+                val keys = onScreen.toHashSet()
+                newest = desc.indexOfFirst { it.key in keys }
+                if (newest < 0) return emptyList()
+                oldest = desc.indexOfLast { it.key in keys }
+            }
+            val older = oldest + 1..minOf(desc.lastIndex, oldest + MARGIN)
+            val newer = newest - 1 downTo maxOf(0, newest - MARGIN)
+            return (newest..oldest).map(desc::get) + older.map(desc::get) + newer.map(desc::get)
+        }
+
+        /** The auto-translatable messages [inView], sent ones only with [AppSettings.translateOutgoing]. */
+        fun candidatesInView(messages: List<Message>, s: AppSettings, onScreen: Collection<String>?): List<Message> =
+            inView(messages, onScreen).filter { autoTranslatable(it) && (!it.outgoing || s.translateOutgoing) }
 
         /**
          * Which of [candidates] go to the AI: none without [ai]. Otherwise each with no [lang] translation yet

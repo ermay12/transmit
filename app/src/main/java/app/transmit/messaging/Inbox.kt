@@ -18,7 +18,10 @@ interface Inbox {
     /** Emits whenever conversations or messages change. */
     val changes: Flow<Unit>
 
-    /** Conversations, newest first. */
+    /**
+     * Conversations, newest first. A conversation's [Conversation.snippetKey] is the [Message.key] of the message its
+     * preview shows ([message] finds it), so the preview's translation is the one the chat shows for that message.
+     */
     suspend fun conversations(limit: Int = Int.MAX_VALUE): List<Conversation>
 
     suspend fun groupPhotoForThread(threadId: Long): Uri?
@@ -31,7 +34,12 @@ interface Inbox {
      */
     suspend fun threadIdFor(recipients: Collection<String>): Long
 
-    /** The newest [limit] messages (before [beforeMs]), newest first. */
+    /**
+     * The newest [limit] messages (before [beforeMs]), newest first. Without [beforeMs] this may also fetch newer or
+     * older ones from the source; with it, only what's already on the device is read and nothing is fetched (chat
+     * search, and the context for translating an inbox preview or a notification, which mustn't make the source send
+     * the whole thread).
+     */
     suspend fun messages(threadId: Long, limit: Int, beforeMs: Long? = null): List<Message>
 
     suspend fun message(key: String): Message?

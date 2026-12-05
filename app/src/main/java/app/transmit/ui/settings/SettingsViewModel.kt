@@ -196,7 +196,6 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     fun setUnknownDefaults(d: ChatDefaults) = launch { c.settings.setUnknownDefaults(d) }
     fun setContextMessages(n: Int) = launch { c.settings.setContextMessages(n) }
     fun setTranslateOutgoing(v: Boolean) = launch { c.settings.setTranslateOutgoing(v) }
-    fun setBackfill(n: Int) = launch { c.settings.setBackfill(n) }
     fun setNotificationContent(v: NotificationContent) = launch { c.settings.setNotificationContent(v) }
     fun setDeliveryReports(v: Boolean) = launch { c.settings.setDeliveryReports(v) }
     fun setScriptDisplay(r: Romanization, v: ScriptDisplay) = launch { c.settings.setScriptDisplay(r, v) }

@@ -130,10 +130,12 @@ class GmInbox(private val context: Context, private val db: AppDatabase, private
 
     /**
      * The newest [limit] cached messages (before [beforeMs]), newest first. Opening a conversation
-     * fetches its latest messages; asking for more than are cached fetches older ones.
+     * fetches its latest messages; asking for more than are cached fetches older ones. With [beforeMs]
+     * set, only what's cached: nothing is fetched (chat search, and the context of an inbox preview's
+     * or a notification's translation, which mustn't make the phone send every thread).
      */
     override suspend fun messages(threadId: Long, limit: Int, beforeMs: Long?): List<Message> = withContext(Dispatchers.IO) {
-        bridge.refreshThread(threadId)
+        if (beforeMs == null) bridge.refreshThread(threadId)
         val rows = gmDao.messages(threadId, limit, beforeMs ?: Long.MAX_VALUE)
         if (rows.size < limit && beforeMs == null) bridge.requestOlder(threadId)
         val conv = bridge.conversation(threadId)

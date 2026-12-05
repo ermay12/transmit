@@ -159,8 +159,6 @@ The privacy policy link (`privacy_policy`) opens https://transmit.ermay12.worker
 | Settings: Advanced, own key | `settings_budget_per_chat` | Per chat, monthly |
 | Settings: Advanced, own key | `settings_context_messages` | Context messages |
 | Settings: Advanced, own key | `settings_context_messages_summary` | Earlier messages sent with each request |
-| Settings: Advanced, own key | `settings_translate_on_open` | Translate on open |
-| Settings: Advanced, own key | `settings_translate_on_open_summary` | Older messages translated when a chat opens |
 | Settings: Advanced, own key | `settings_usage` | Usage |
 | Settings: Advanced, own key | `settings_usage_summary` | What your key spent this month, by feature and chat |
 | Settings: Advanced, own key | `settings_switch_to_managed` | Switch to a Transmit subscription |

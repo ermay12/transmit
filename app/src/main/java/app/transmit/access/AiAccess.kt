@@ -84,7 +84,6 @@ sealed interface AiAccess {
 object ManagedAi {
     const val MODEL = "google/gemma-4-31b-it"
     const val CONTEXT_MESSAGES = 8
-    const val TRANSLATE_ON_OPEN = 4
     /** The `provider` column of managed calls in the usage ledger, which BYOK budgets leave out. */
     const val LEDGER_PROVIDER = "MANAGED"
     const val TRIAL_DAYS = 7
@@ -92,7 +91,7 @@ object ManagedAi {
 
 /**
  * The settings AI calls run with. In managed modes: OpenRouter, the managed model at effort Auto, and the managed
- * context and translate-on-open counts, whatever the user set for their own key.
+ * context count, whatever the user set for their own key.
  */
 fun AppSettings.forAccess(access: AiAccess?): AppSettings =
     if (access?.isManaged != true) {
@@ -106,7 +105,6 @@ fun AppSettings.forAccess(access: AiAccess?): AppSettings =
             tutorEffort = Effort.DEFAULT,
             customBaseUrl = "",
             contextMessages = ManagedAi.CONTEXT_MESSAGES,
-            backfillCount = ManagedAi.TRANSLATE_ON_OPEN,
             priceOverrides = emptyMap(),
         )
     }

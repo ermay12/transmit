@@ -151,7 +151,7 @@ class AccessModelTest {
     fun managedModesUseTheFixedModelAndCounts() {
         val mine = AppSettings(
             provider = ProviderType.ANTHROPIC, translateModel = "claude-opus-5-5", tutorModel = "claude-opus-5-5",
-            translateEffort = Effort.HIGH, tutorEffort = Effort.MAX, contextMessages = 2, backfillCount = 20,
+            translateEffort = Effort.HIGH, tutorEffort = Effort.MAX, contextMessages = 2,
         )
         val managed = mine.forAccess(AiAccess.Trial(now))
         assertEquals(ProviderType.OPENROUTER, managed.provider)
@@ -160,7 +160,6 @@ class AccessModelTest {
         assertEquals(Effort.DEFAULT, managed.translateEffort)
         assertEquals(Effort.DEFAULT, managed.tutorEffort)
         assertEquals(8, managed.contextMessages)
-        assertEquals(4, managed.backfillCount)
         // The user's own choices are untouched, for BYOK and for showing in Advanced.
         assertSame(mine, mine.forAccess(AiAccess.Byok))
         assertSame(mine, mine.forAccess(AiAccess.None))

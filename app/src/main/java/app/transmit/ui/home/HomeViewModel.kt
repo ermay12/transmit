@@ -3,6 +3,7 @@ package app.transmit.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.transmit.Workspace
+import app.transmit.ai.TranslationManager
 import app.transmit.data.ContactInfo
 import app.transmit.data.Languages
 import app.transmit.data.chatTitle
@@ -15,7 +16,6 @@ import app.transmit.ui.access.TrialStarter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -111,6 +111,9 @@ class HomeViewModel(private val c: Workspace) : ViewModel() {
      */
     private val reactionTargets = MutableStateFlow<Map<String, String>>(emptyMap())
 
+    /** Thread ids of the rows on screen, top first: null until the list has been laid out, empty while it isn't showing. */
+    private val rowsOnScreen = MutableStateFlow<List<Long>?>(null)
+
     private val snippetTranslations = combine(conversations.filterNotNull(), reactionTargets) { list, targets ->
         list.flatMap { conv -> listOfNotNull(conv.snippetKey, conv.snippetKey?.let(targets::get)) }.take(900)
     }.distinctUntilChanged().flatMapLatest { keys ->
@@ -182,40 +185,35 @@ class HomeViewModel(private val c: Workspace) : ViewModel() {
             merge(conversations.filterNotNull(), c.messaging.changes.debounce(500).mapNotNull { conversations.value })
                 .collect { list -> findReactionTargets(list) }
         }
-        // The first screenful's previews in the language being practiced, without opening a chat: right after
-        // pairing, this is the first translation the user sees. Once AI is available, and again as the list changes.
+        // The previews on screen in the language being practiced, top first, without opening a chat: right after
+        // pairing, this is the first translation the user sees. Once AI is available, and again as the list changes
+        // (a preview's message that wasn't on the device yet may have come) or scrolls.
         viewModelScope.launch(Dispatchers.IO) {
-            combine(items.filterNotNull(), c.access.access.filterNotNull()) { list, a -> list.takeIf { a.canUseAi } }
-                .filterNotNull()
-                .debounce(500)
-                .collect { list -> translatePreviews(list) }
+            combine(filtered.filterNotNull(), rowsOnScreen, reactionTargets, c.access.access.filterNotNull()) { list, seen, targets, a ->
+                if (a.canUseAi) previewsOnScreen(list, seen, targets) else emptyList()
+            }
+                .debounce(PREVIEW_SETTLE_MS)
+                .collect { previews ->
+                    try {
+                        c.translations.translateInbox(previews)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.util.Log.w("Home", "Translating previews failed", e)
+                    }
+                }
         }
     }
 
-    /**
-     * Preview messages already sent for translation from here: each is asked for once, so one that fails isn't retried
-     * on every change, and one that lands (changing the list) doesn't restart the others.
-     */
-    private val previewsTried = ConcurrentHashMap.newKeySet<String>()
+    /** The conversations on screen, top first (other rows, such as banners, are left out). */
+    fun onScreen(threadIds: List<Long>) {
+        rowsOnScreen.value = threadIds
+    }
 
-    private fun translatePreviews(list: List<ConversationUi>) {
-        val targets = reactionTargets.value
-        for (item in list.asSequence().filter { !it.archived }.take(PREVIEWS).filter { !it.snippetTranslated }) {
-            val conv = item.conversation
-            // A reaction's preview quotes the message it reacts to, so that's the one to translate.
-            val key = (if (Reactions.parse(conv.snippet) != null) conv.snippetKey?.let(targets::get) else conv.snippetKey) ?: continue
-            if (!previewsTried.add(key)) continue
-            viewModelScope.launch(Dispatchers.IO) {
-                try {
-                    // Not downloaded yet: asked for again once it is, since that changes the list.
-                    if (!c.translations.translatePreview(conv.threadId, key)) previewsTried.remove(key)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    android.util.Log.w("Home", "Translating a preview failed", e)
-                }
-            }
-        }
+    /** The inbox isn't showing (a chat is open over it): previews not started yet are dropped. */
+    fun offScreen() {
+        rowsOnScreen.value = emptyList()
+        c.translations.leaveInbox()
     }
 
     private suspend fun findReactionTargets(list: List<Conversation>) {
@@ -303,7 +301,42 @@ class HomeViewModel(private val c: Workspace) : ViewModel() {
 
     private companion object {
         const val FIRST_PAGE = 40
-        /** About a screenful of conversations. */
-        const val PREVIEWS = 10
+        /** The list still this long asks for the previews on screen. */
+        const val PREVIEW_SETTLE_MS = 200L
+    }
+}
+
+/** About a screenful of conversations: those whose previews are translated before the list has been laid out. */
+internal const val FIRST_ROWS = 10
+
+/** Rows below and above those on screen whose previews are translated too, so they're ready as the user scrolls. */
+internal const val ROW_MARGIN = 5
+
+/**
+ * The previews to translate, most important first: those of [rows] on screen, top first, then up to [ROW_MARGIN] rows
+ * below them (where scrolling leads) and above them, nearest first, that aren't translated yet. [onScreen] is the
+ * thread ids of the rows on screen; before the list has been laid out, the first [FIRST_ROWS] rows stand in for them.
+ * A reaction's preview quotes the message it reacts to, so that's the one, once [reactionTargets] (reaction key →
+ * target key) knows it.
+ */
+internal fun previewsOnScreen(rows: List<ConversationUi>, onScreen: List<Long>?, reactionTargets: Map<String, String>): List<TranslationManager.Preview> {
+    val first: Int
+    val last: Int
+    if (onScreen == null) {
+        first = 0
+        last = minOf(FIRST_ROWS, rows.size) - 1
+    } else {
+        val ids = onScreen.toHashSet()
+        first = rows.indexOfFirst { it.threadId in ids }
+        if (first < 0) return emptyList()
+        last = rows.indexOfLast { it.threadId in ids }
+    }
+    val below = last + 1..minOf(rows.lastIndex, last + ROW_MARGIN)
+    val above = first - 1 downTo maxOf(0, first - ROW_MARGIN)
+    val shown = (first..last).map(rows::get) + below.map(rows::get) + above.map(rows::get)
+    return shown.filter { !it.snippetTranslated }.mapNotNull { item ->
+        val conv = item.conversation
+        val key = if (Reactions.parse(conv.snippet) != null) conv.snippetKey?.let(reactionTargets::get) else conv.snippetKey
+        key?.let { TranslationManager.Preview(conv.threadId, it) }
     }
 }

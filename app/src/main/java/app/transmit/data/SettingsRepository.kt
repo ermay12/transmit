@@ -51,7 +51,6 @@ data class AppSettings(
     val unknownDefaults: ChatDefaults = ChatDefaults(autoTranslate = true, monthlyBudgetUsd = 2.0),
     val contextMessages: Int = 8,
     val translateOutgoing: Boolean = true,
-    val backfillCount: Int = 4,
     val notificationContent: NotificationContent = NotificationContent.TRANSLATED,
     val deliveryReports: Boolean = false,
     val priceOverrides: Map<String, Price> = emptyMap(),
@@ -123,7 +122,6 @@ class SettingsRepository(private val context: Context) {
         val unknownBudget = doublePreferencesKey("unknown_budget")
         val contextMessages = intPreferencesKey("context_messages")
         val translateOutgoing = booleanPreferencesKey("translate_outgoing")
-        val backfill = intPreferencesKey("backfill")
         val notificationContent = stringPreferencesKey("notification_content")
         val deliveryReports = booleanPreferencesKey("delivery_reports")
         val prices = stringPreferencesKey("price_overrides")
@@ -178,7 +176,6 @@ class SettingsRepository(private val context: Context) {
             unknownDefaults = ChatDefaults(p[K.unknownAuto] ?: defaults.unknownDefaults.autoTranslate, p[K.unknownBudget] ?: defaults.unknownDefaults.monthlyBudgetUsd),
             contextMessages = p[K.contextMessages] ?: defaults.contextMessages,
             translateOutgoing = p[K.translateOutgoing] ?: defaults.translateOutgoing,
-            backfillCount = p[K.backfill] ?: defaults.backfillCount,
             notificationContent = p[K.notificationContent]?.let { runCatching { NotificationContent.valueOf(it) }.getOrNull() } ?: defaults.notificationContent,
             deliveryReports = p[K.deliveryReports] ?: defaults.deliveryReports,
             priceOverrides = p[K.prices]?.let(::decodePrices).orEmpty(),
@@ -232,7 +229,6 @@ class SettingsRepository(private val context: Context) {
     }
     suspend fun setContextMessages(n: Int) = edit { it[K.contextMessages] = n }
     suspend fun setTranslateOutgoing(v: Boolean) = edit { it[K.translateOutgoing] = v }
-    suspend fun setBackfill(n: Int) = edit { it[K.backfill] = n }
     suspend fun setNotificationContent(v: NotificationContent) = edit { it[K.notificationContent] = v.name }
     suspend fun setDeliveryReports(v: Boolean) = edit { it[K.deliveryReports] = v }
     suspend fun setScriptDisplay(r: Romanization, v: ScriptDisplay) = edit { it[K.scriptDisplay(r)] = v.name }

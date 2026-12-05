@@ -338,7 +338,7 @@ class ChatViewModel(
      */
     val translationOff: StateFlow<Boolean> = access.map { it != null && !it.canUseAi }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, offNow())
-    /** The settings AI work runs with: in trial and subscription, the managed context and translate-on-open counts. */
+    /** The settings AI work runs with: in trial and subscription, the managed context count. */
     val settings = combine(c.settings.settings, c.access.access) { s, a -> s.forAccess(a) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     /** "Start your free week" from the translation-is-off prompt. */
@@ -393,13 +393,19 @@ class ChatViewModel(
             list.filter { it.lang == lang }.associateBy { it.msgKey }
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
-    /** Keys of incoming messages that automatic translation will cover and hasn't given up on. */
+    /**
+     * Keys of the bubbles on screen, newest first, which automatic translation follows: null until the list has been
+     * laid out, empty while the chat isn't showing.
+     */
+    private val visibleKeys = MutableStateFlow<List<String>?>(null)
+
+    /** Keys of incoming messages that automatic translation will cover (on screen or near it) and hasn't given up on. */
     private val expected: Flow<Set<String>> =
-        combine(raw, chat, settings, c.translations.failed, access) { list, eff, s, failed, a ->
+        combine(combine(raw, visibleKeys, ::Pair), chat, settings, c.translations.failed, access) { (list, seen), eff, s, failed, a ->
             // Without AI nothing is coming, so nothing waits: every message shows in its original language.
             if (eff?.autoTranslate != true || s == null || a?.canUseAi != true) emptySet()
-            else c.translations.autoCandidates(list, s).filter { !it.outgoing && it.key !in failed }.mapTo(HashSet()) { it.key }
-        }
+            else c.translations.autoCandidates(list, s, seen).filter { !it.outgoing && it.key !in failed }.mapTo(HashSet()) { it.key }
+        }.distinctUntilChanged()
 
     /** How each message is shown, apart from its translation. */
     private data class Views(
@@ -505,7 +511,7 @@ class ChatViewModel(
             }
         }
         // A switch of how the practice language shows does what opening the chat does: with characters, the user's
-        // own pinyin among the newest messages is written in them.
+        // own pinyin among the messages on screen is written in them.
         viewModelScope.launch { script.filterNotNull().drop(1).collect { autoTranslate() } }
         // Translation turned off (the free week ended, say): the composer becomes one plain box.
         viewModelScope.launch { translationOff.filter { it }.collect { compose.update { it.plain() } } }
@@ -514,6 +520,10 @@ class ChatViewModel(
         // AI turned on while the chat is open (the free week started from the strip, or in Settings): translate now.
         viewModelScope.launch {
             access.filterNotNull().map { it.canUseAi }.distinctUntilChanged().drop(1).filter { it }.collect { autoTranslate() }
+        }
+        // Scrolling: what's on screen now, once the list settles.
+        viewModelScope.launch {
+            visibleKeys.drop(1).debounce(SCROLL_SETTLE_MS).collect { autoTranslate(retryFailed = false) }
         }
         // The practice-language box always shows its romanization.
         viewModelScope.launch {
@@ -569,11 +579,26 @@ class ChatViewModel(
         groupPhoto.value = c.messaging.groupPhotoForThread(threadId)
     }
 
-    /** Picking the messages and asking for their translations happens off the main thread. */
-    private fun autoTranslate() {
+    /**
+     * Picking the messages on screen and asking for their translations happens off the main thread. [retryFailed]
+     * asks again for those whose last try failed; scrolling doesn't.
+     */
+    private fun autoTranslate(retryFailed: Boolean = true) {
         val list = raw.value
         if (list.isEmpty()) return
-        viewModelScope.launch(Dispatchers.Default) { c.translations.autoTranslate(threadId, list) }
+        val seen = visibleKeys.value
+        viewModelScope.launch(Dispatchers.Default) { c.translations.autoTranslate(threadId, list, seen, retryFailed) }
+    }
+
+    /** The bubbles on screen, by key, newest first (other keys in the list, such as a day's heading, are ignored). */
+    fun onScreen(keys: List<String>) {
+        visibleKeys.value = keys
+    }
+
+    /** The chat isn't showing (another screen is over it): nothing more is asked for until it's back. */
+    fun offScreen() {
+        visibleKeys.value = emptyList()
+        c.translations.leaveChat(threadId)
     }
 
     fun loadMore() {
@@ -719,7 +744,7 @@ class ChatViewModel(
     /**
      * Tap on a bubble: switches between original and translation, reveals a hidden one, or translates. With
      * characters only, the translation first gets its romanization underneath, then the original shows. The user's
-     * own pinyin or romaji, beyond the newest messages, is written in characters.
+     * own pinyin or romaji that automatic work left as it was is written in characters.
      */
     fun toggleOriginal(item: MessageUi) {
         if (item.translation == null && item.translatable && !item.awaiting) {
@@ -1143,7 +1168,7 @@ class ChatViewModel(
     }
 
     /**
-     * The top bar's switch, which shows its own state. Switching on translates the newest messages as opening the
+     * The top bar's switch, which shows its own state. Switching on translates the messages on screen as opening the
      * chat does: the change reaches [chat], whose collector calls [autoTranslate].
      */
     fun setAutoTranslate(value: Boolean?) = updateChat { it.copy(autoTranslate = value) }
@@ -1176,6 +1201,7 @@ class ChatViewModel(
     override fun onCleared() {
         if (c.notifier.activeThreadId == threadId) c.notifier.activeThreadId = null
         readAloud.release()
+        c.translations.leaveChat(threadId)
     }
 
     private companion object {
@@ -1187,5 +1213,7 @@ class ChatViewModel(
         const val FIND_QUOTED_MS = 8_000L
         /** A pause in typing this long asks for the draft's romanization. */
         const val READING_DELAY_MS = 900L
+        /** Scrolling still this long asks for what's on screen. */
+        const val SCROLL_SETTLE_MS = 150L
     }
 }

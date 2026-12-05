@@ -168,3 +168,23 @@ Docs only, nothing deployed or sent to Play: `docs/launch/sms-permissions-declar
 - Keep the manifest to this spec's list. The 7f94b97 manifest also had `WRITE_SMS` and `READ_PHONE_NUMBERS`; if either stays, tell the docs.
 - Recommended: the AI note and Privacy policy link (`PrivacyNote(managedAiDisclosure())`) under Continue on "Make Transmit your texting app". Since 1.0.8 it shows only when the free week fails, and SMS text going to an AI is what the User Data policy's prominent disclosure covers.
 - The App access text and the review instructions name "Make Transmit your texting app" and "Turn on translation", and the demo long-press on that heading. If any changes, update them.
+
+### Translation scheduler, 2026-12-04
+
+**Done** (both modes and demo; nothing here depends on the data source):
+- `ai/TranslationScheduler.kt`: one priority queue for all automatic work. Tiers CHAT > INBOX > OTHER, then each source's own order. Dedupe by `msgKey|lang` (`|r` romanization, `|c` characters). Each source replaces its whole wish list on every call: what it no longer names is dropped unless it has started (started work always finishes and is cached). 3 workers. A worker takes the best task plus the next queued ones of the same kind/thread/language (8 per translation, 12 per romanization or characters request).
+- `TranslationManager` feeds it. `autoTranslate(threadId, messages, onScreen, retryFailed)` covers the chat. `translateInbox(previews)` / `leaveInbox()` cover the inbox. `translateInBackground` is the demo's pre-translation (OTHER tier). Notifications (`translateIncoming`, `translateReactedTo`) `await` at OTHER, so one for a message already on its way waits for that run.
+- Chat: every auto-translatable message on screen, newest first. Then `MARGIN` (10) older, then 10 newer, so the next ones are ready as you scroll; work further away is dropped. Before the list lays out, the newest `FIRST_SCREEN` (20) stand in. The shimmer (`expected`), the characters pass and the romanization pass use the same window (`TranslationManager.inView`). `backfillCount` / "Translate on open" is gone from settings, AiAccess, strings and copy-review.
+- Inbox: rows on screen top first, then 5 below and 5 above (`previewsOnScreen` in HomeViewModel.kt). Before layout, the first 10 rows stand in.
+- Previews and notifications read their prompt context with `Inbox.messages(..., beforeMs = …)`. That call now means "only what's on the device, fetch nothing": `GmInbox` skips `refreshThread` when `beforeMs` is set, so a preview no longer makes the phone send its thread. Message keys are unchanged, so the chat reuses a preview's translation.
+
+**How screens feed visibility:** ChatScreen and HomeScreen `snapshotFlow` the LazyColumn's `visibleItemsInfo` keys (chat: message keys, newest first, because the list is reversed; inbox: thread ids, which are the row keys). They send them to `vm.onScreen(...)` (debounced 150 ms in the chat VM, 200 ms in Home). They call `vm.offScreen()` on dispose, which drops queued work. ChatViewModel.onCleared calls `leaveChat` too.
+
+**Gotchas:**
+- The SMS `Inbox` must keep `Conversation.snippetKey == Message.key` of that message, and must never fetch anything for `messages(beforeMs != null)`. Both are documented on the `Inbox` interface (`messaging/Inbox.kt`).
+- Each live `Workspace` has its own `TranslationManager` and scheduler, reading its own transport (`Workspace.live`, on the app's scope). Callers outside screens go through `container.live.current.translations` (IncomingWorker, Notifier), so after a transport switch new work reads the new transport. Screens' view models are rebuilt on a switch, and leaving a screen drops its queued work on the old one.
+- Failed translations are retried only by calls with `retryFailed` (a reload, a settings or access change), never by scrolling.
+- The chat's queued (not started) work shows the shimmer only inside the window. A fast fling past the margin can briefly show originals before the shimmer.
+- Tests: `TranslationSchedulerTest`, `AutoTranslateSelectionTest` (window rules), `PreviewsOnScreenTest`. They need `runCurrent()`, not `advanceUntilIdle()`, because the scheduler runs in `backgroundScope`.
+
+**Needs a device check:** no flicker when opening or returning to a chat; previews fill in while scrolling the inbox; in GM mode, no per-preview thread fetches (bridge logs); demo chats translate in the background; notifications still get their translation while a long chat is translating.

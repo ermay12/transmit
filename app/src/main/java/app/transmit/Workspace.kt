@@ -46,12 +46,15 @@ class Workspace(
     val smart get() = app.smart
 
     companion object {
-        /** A workspace of the user's own messages through [transport], on the app's database. */
+        /**
+         * A workspace of the user's own messages through [transport], on the app's database. Its translation
+         * scheduler reads [transport] and runs on the app's scope.
+         */
         fun live(app: AppContainer, transport: Transport): Workspace {
             val policy = ChatPolicy(app.dao, transport, app.contacts)
             val budget = BudgetManager(app.dao, policy)
             val tutor = Tutor(app.ai, app.settings, budget, app.dao, app.access)
-            val translations = TranslationManager(app.dao, tutor, policy, transport, app.settings, app.access)
+            val translations = TranslationManager(app.dao, tutor, policy, transport, app.settings, app.access, app.scope)
             return Workspace(app, demo = false, transport, app.dao, app.contacts, policy, budget, tutor, translations)
         }
     }

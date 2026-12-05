@@ -72,6 +72,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -83,6 +84,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -131,6 +133,8 @@ import kotlin.math.sign
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -185,6 +189,14 @@ fun HomeScreen(
     val list = items
     val archivedRow = !showArchived && archivedCount > 0 && query.isBlank()
     if (atTop) SideEffect { listState.requestScrollToItem(0) }
+    // Previews are translated as their rows come on screen, top first (rows are keyed by thread id), until Home is left.
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? Long } }
+            .filter { it.isNotEmpty() }
+            .distinctUntilChanged()
+            .collect(vm::onScreen)
+    }
+    DisposableEffect(vm) { onDispose { vm.offScreen() } }
     var confirmDelete by remember { mutableStateOf(false) }
     val openGoogleMessagesAlerts = rememberOpenGoogleMessagesAlerts()
     val googleMessagesInstalled = remember { GoogleMessagesAlerts.installed(context) }
