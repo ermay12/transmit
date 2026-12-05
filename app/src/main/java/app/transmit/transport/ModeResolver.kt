@@ -31,8 +31,17 @@ class PrefsModeStore(context: Context) : ModeStore {
 
 /** Whether Transmit is the default SMS app now. The user can change it in Settings, or Google Messages can ask. */
 object SmsRole {
-    /** Android's answer, unless a debug build fakes it ([ModeBuild]; always Android's in release builds). */
-    fun held(context: Context): Boolean = ModeBuild.roleOverride(context) ?: runCatching {
+    /**
+     * What the mode rules go by: Android's answer, unless a debug build fakes it ([ModeBuild], only once set there;
+     * always Android's in release builds).
+     */
+    fun held(context: Context): Boolean = ModeBuild.roleOverride(context) ?: heldByAndroid(context)
+
+    /**
+     * Android's answer, never faked: what the SMS transport checks before it reads, writes, sends or notifies, since
+     * the phone's message store refuses an app that isn't the default SMS app.
+     */
+    fun heldByAndroid(context: Context): Boolean = runCatching {
         val roles = context.getSystemService(RoleManager::class.java) ?: return false
         roles.isRoleAvailable(RoleManager.ROLE_SMS) && roles.isRoleHeld(RoleManager.ROLE_SMS)
     }.getOrDefault(false)

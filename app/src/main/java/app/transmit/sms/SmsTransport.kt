@@ -137,7 +137,7 @@ class SmsTransport private constructor(
         internal fun active(context: Context): Boolean {
             val now = System.currentTimeMillis()
             if (roleHeld && now - roleCheckedAt < ROLE_CHECK_MS) return true
-            roleHeld = SmsRole.held(context)
+            roleHeld = SmsRole.heldByAndroid(context)
             roleCheckedAt = now
             return roleHeld
         }

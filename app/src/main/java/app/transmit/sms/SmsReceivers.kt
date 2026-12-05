@@ -137,7 +137,7 @@ class RespondViaMessageService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val text = intent?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
         val recipients = intent?.data?.let { MainActivity.recipientsOf(it) }.orEmpty()
-        if (text.isNullOrBlank() || recipients.isEmpty() || !SmsRole.held(this)) {
+        if (text.isNullOrBlank() || recipients.isEmpty() || !SmsRole.heldByAndroid(this)) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
