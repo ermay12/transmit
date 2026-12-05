@@ -61,6 +61,9 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     val bridge = c.bridge.state
     val isPaired get() = c.bridge.isPaired
 
+    /** SMS or RCS mode, or not set up yet: SMS mode has no Google Messages row, and onboarding asks for the role. */
+    val mode = c.modes.state
+
     // ---- AI access -----------------------------------------------------------------------------
 
     val accessManager get() = c.access

@@ -62,6 +62,25 @@
     <string name="onboarding_benefit_explain">Words and grammar explained</string>
 
     <!--
+    SMS mode (1.1.0, docs/product/sms-mode.md). Onboarding's step 2 makes Transmit the default SMS app; pairing with
+    Google Messages is the other way. %1$s is the language practiced, in English ("Spanish").
+    -->
+    <string name="onboarding_sms_title">Make Transmit your texting app</string>
+    <string name="onboarding_sms_body">See your texts in %1$s right away.</string>
+    <string name="onboarding_sms_rcs_instead">Use RCS with Google Messages instead</string>
+    <!-- Under Continue on step 2, followed by the privacy policy link. Not shown yet: the owner hasn't decided. -->
+    <string name="onboarding_ai_note">Your texts are translated by AI ·</string>
+    <!-- The SMS-mode inbox's banner, and Settings' row in SMS mode. -->
+    <string name="rcs_banner">You will miss RCS texts until you enable them</string>
+    <string name="rcs_title">Turn on RCS</string>
+    <!-- Step 1 on Turn on RCS, and its button, which opens Google Messages (its Play listing if it isn't installed). -->
+    <string name="rcs_open_messages">Open Messages</string>
+    <string name="rcs_step_default">Set Messages as your default SMS app</string>
+    <!-- SMS mode, after the user made another app the default SMS app: pair with Google Messages, or take SMS back. -->
+    <string name="connect_gm_title">Connect Google Messages</string>
+    <string name="connect_gm_keep_sms">Keep using SMS in Transmit</string>
+
+    <!--
         The demo: long-pressing "Connect your messages" opens sample chats, so Play reviewers can try translation and
         the tutor without pairing. Labelled Demo throughout; leaving it returns to onboarding.
     -->
