@@ -12,7 +12,7 @@ import app.transmit.sms.pdu.MmsPdu
 import app.transmit.sms.pdu.MmsValues
 
 /** Writes MMS rows (pdu, parts, addresses) to the phone's MMS store, the way Android's own PduPersister lays them out. */
-internal class MmsStore(private val context: Context) {
+internal class MmsStore(private val context: Context) : MmsArrivals.Store {
     private val resolver get() = context.contentResolver
 
     /** An MMS the user is sending, in the outbox until the carrier takes it. */
@@ -64,16 +64,20 @@ internal class MmsStore(private val context: Context) {
         return uri
     }
 
-    /** A downloaded MMS (M-Retrieve.conf), in the inbox, unread. */
-    fun insertRetrieved(pdu: MmsPdu, threadId: Long, subId: Int, receivedSeconds: Long): Uri {
+    /**
+     * A downloaded MMS (M-Retrieve.conf), in the inbox, unread. It keeps its notice's [contentLocation], as AOSP's
+     * RetrieveTransaction does, so the same notice coming again finds it ([MmsArrivals]).
+     */
+    fun insertRetrieved(pdu: MmsPdu, threadId: Long, subId: Int, receivedSeconds: Long, contentLocation: String?): Uri {
         val values = baseValues(threadId, receivedSeconds, subId).apply {
             put(Telephony.Mms.DATE_SENT, pdu.date ?: receivedSeconds)
             put(Telephony.Mms.MESSAGE_BOX, SmsMapping.MMS_INBOX)
             put(Telephony.Mms.READ, 0)
             put(Telephony.Mms.SEEN, 0)
-            put(Telephony.Mms.MESSAGE_TYPE, 0x84) // M-Retrieve.conf
+            put(Telephony.Mms.MESSAGE_TYPE, MMS_TYPE_RETRIEVE_CONF)
             put(Telephony.Mms.TRANSACTION_ID, pdu.transactionId)
             put(Telephony.Mms.MESSAGE_ID, pdu.messageId)
+            contentLocation?.takeIf { it.isNotBlank() }?.let { put(Telephony.Mms.CONTENT_LOCATION, it) }
             put(Telephony.Mms.MESSAGE_SIZE, pdu.parts.sumOf { it.data.size }.toLong())
             put(Telephony.Mms.TEXT_ONLY, if (pdu.parts.all { it.isText || it.isSmil }) 1 else 0)
             pdu.subject?.let { putSubject(this, it) }
@@ -106,14 +110,31 @@ internal class MmsStore(private val context: Context) {
         runCatching { resolver.delete(uri, null, null) }
     }
 
-    /** The notification row already stored for [contentLocation]: the carrier sent the same push twice. */
+    /**
+     * The row already stored for [contentLocation], the notice's or the downloaded MMS's: the carrier sent the same
+     * push again.
+     */
     fun findByLocation(contentLocation: String?): Uri? {
         if (contentLocation.isNullOrBlank()) return null
-        return runCatching {
-            resolver.query(Telephony.Mms.CONTENT_URI, arrayOf(Telephony.Mms._ID), "${Telephony.Mms.CONTENT_LOCATION}=?", arrayOf(contentLocation), null)
-                ?.use { c -> if (c.moveToFirst()) ContentUris.withAppendedId(Telephony.Mms.CONTENT_URI, c.getLong(0)) else null }
-        }.getOrNull()
+        return firstId("${Telephony.Mms.CONTENT_LOCATION}=?", arrayOf(contentLocation))
     }
+
+    override fun hasLocation(location: String): Boolean = findByLocation(location) != null
+
+    override fun hasRetrieved(messageId: String?, location: String?): Boolean {
+        val match = listOfNotNull(
+            messageId?.let { "${Telephony.Mms.MESSAGE_ID}=?" to it },
+            location?.let { "${Telephony.Mms.CONTENT_LOCATION}=?" to it },
+        )
+        if (match.isEmpty()) return false
+        val selection = "${Telephony.Mms.MESSAGE_TYPE}=$MMS_TYPE_RETRIEVE_CONF AND (${match.joinToString(" OR ") { it.first }})"
+        return firstId(selection, match.map { it.second }.toTypedArray()) != null
+    }
+
+    private fun firstId(selection: String, args: Array<String>): Uri? = runCatching {
+        resolver.query(Telephony.Mms.CONTENT_URI, arrayOf(Telephony.Mms._ID), selection, args, null)
+            ?.use { c -> if (c.moveToFirst()) ContentUris.withAppendedId(Telephony.Mms.CONTENT_URI, c.getLong(0)) else null }
+    }.getOrNull()
 
     fun threadIdOf(uri: Uri): Long = runCatching {
         resolver.query(uri, arrayOf(Telephony.Mms.THREAD_ID), null, null, null)?.use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
@@ -171,6 +192,7 @@ internal class MmsStore(private val context: Context) {
 
     private companion object {
         const val TAG = "MmsStore"
+        const val MMS_TYPE_RETRIEVE_CONF = 0x84
         /** X-Mms-Status "unrecognised", as Android's own MMS app marks a failed download. */
         const val STATUS_DOWNLOAD_FAILED = 0x87
     }

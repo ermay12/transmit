@@ -26,6 +26,9 @@ internal class SmsIncoming(
 ) {
     private val resolver get() = context.contentResolver
 
+    /** One arrival at a time, and each MMS stored once, however often the carrier announces it. */
+    private val arrivals = MmsArrivals(mmsStore)
+
     /** An SMS as stored: its conversation and key. */
     data class Stored(val threadId: Long, val key: String)
 
@@ -64,7 +67,10 @@ internal class SmsIncoming(
         return Stored(thread, SmsMapping.smsKey(id, now))
     }
 
-    /** An MMS was announced (M-Notification.ind): it's stored as "downloading" and downloaded. */
+    /**
+     * An MMS was announced (M-Notification.ind): it's stored as "downloading" and downloaded, once, however often the
+     * carrier announces it ([MmsArrivals]).
+     */
     suspend fun onWapPush(data: ByteArray, subId: Int) {
         val pdu = runCatching { PduParser.parse(data) }.getOrElse {
             Log.w(TAG, "Unreadable WAP push", it)
@@ -75,13 +81,19 @@ internal class SmsIncoming(
             Log.i(TAG, "Ignoring MMS PDU type ${pdu.messageType}")
             return
         }
-        val location = pdu.contentLocation ?: return
-        if (mmsStore.findByLocation(location) != null) return // the carrier sent the same push again
+        val location = pdu.contentLocation?.takeIf { it.isNotBlank() } ?: return
         val from = pdu.from
         if (from != null && inbox.isBlocked(from)) return
-        // Its people aren't known until it's downloaded; the sender's conversation holds it meanwhile.
-        val threadId = runCatching { inbox.threadIdOf(listOf(from ?: UNKNOWN_SENDER)) }.getOrNull() ?: return
-        val uri = mmsStore.insertNotification(pdu, threadId, subId) ?: return
+        // Null when the carrier sent the same push again: its notice, or the MMS it became, is stored already.
+        val uri = arrivals.notice(location) {
+            // Its people aren't known until it's downloaded; the sender's conversation holds it meanwhile.
+            val threadId = runCatching { inbox.threadIdOf(listOf(from ?: UNKNOWN_SENDER)) }.getOrNull() ?: return@notice null
+            mmsStore.insertNotification(pdu, threadId, subId)
+        }
+        if (uri == null) {
+            Log.i(TAG, "MMS notice already stored")
+            return
+        }
         downloads.start(ContentUris.parseId(uri), location, pdu.transactionId, subId)
     }
 
@@ -112,9 +124,17 @@ internal class SmsIncoming(
         val notified = transactionId ?: inbox.transactionIdOf(rowId)
         val contentLocation = location ?: inbox.mmsRow(rowId)?.contentLocation
         val received = System.currentTimeMillis() / 1000
-        val uri = mmsStore.insertRetrieved(pdu, threadId, subId, received)
-        mmsStore.delete(notificationUri)
+        // Null when this MMS is stored already (a notice that came twice, both downloaded): only the notice goes.
+        val uri = arrivals.retrieved(pdu.messageId, contentLocation) {
+            mmsStore.insertRetrieved(pdu, threadId, subId, received, contentLocation).also { mmsStore.delete(notificationUri) }
+        }
+        if (uri == null) mmsStore.delete(notificationUri)
+        // Acknowledged either way, so the MMSC stops offering it.
         downloads.acknowledge(notified, pdu.transactionId, contentLocation, subId)
+        if (uri == null) {
+            Log.i(TAG, "Downloaded MMS already stored; not shown twice")
+            return
+        }
         onNew(threadId, SmsMapping.mmsKey(ContentUris.parseId(uri), received))
     }
 
