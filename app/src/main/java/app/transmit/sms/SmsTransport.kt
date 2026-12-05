@@ -42,6 +42,7 @@ class SmsTransport private constructor(
         val sender: SmsSender,
         val incoming: SmsIncoming,
         val downloads: MmsDownloads,
+        val sims: SimCards,
     )
 
     internal val inbox get() = parts.inbox
@@ -92,6 +93,8 @@ class SmsTransport private constructor(
         scope.launch {
             runCatching {
                 PduFiles.sweep(context)
+                // Ready before the first group MMS: the user's own number is never one of its people.
+                if (active(context)) parts.sims.ownNumbers()
                 parts.sender.failStuck(STUCK_AFTER_MS)
                 resumeDownloads()
                 delay(STUCK_AFTER_MS)
@@ -169,7 +172,7 @@ class SmsTransport private constructor(
             )
             lateinit var transport: SmsTransport
             val incoming = SmsIncoming(context, inbox, store, downloads, sims) { threadId, key -> transport.arrived(threadId, key) }
-            transport = SmsTransport(context, Parts(inbox, sender, incoming, downloads), events, scope, enterSmsMode)
+            transport = SmsTransport(context, Parts(inbox, sender, incoming, downloads, sims), events, scope, enterSmsMode)
             return transport
         }
     }

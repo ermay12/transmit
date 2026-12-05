@@ -17,7 +17,8 @@
     <!--
     SMS mode (app.transmit.sms): Transmit as the default SMS app. The SMS role grants these, and nothing asks for them
     any other way. Keep them in step with docs/launch/sms-permissions-declaration.md; no call-log permissions.
-    READ_PHONE_STATE tells SIMs apart and reads the carrier's MMS settings.
+    READ_PHONE_STATE tells SIMs apart and reads the carrier's MMS settings. No READ_PHONE_NUMBERS: the role doesn't
+    grant it, and the default SMS app can read its own number without it (SimCards).
     -->
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />

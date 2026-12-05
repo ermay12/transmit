@@ -219,7 +219,7 @@ Do the steps in this order. Until step 10, nothing reaches Play.
 ### Before submission day
 
 1. [ ] **(code)** Check the build against `sms-permissions-declaration.md`, "Common rejection causes", on `emulator-5554`:
-   - the merged release manifest has exactly the five SMS permissions plus `READ_PHONE_STATE`, no call-log permission, and `WRITE_SMS` or `READ_PHONE_NUMBERS` only if kept on purpose (then update the declaration and Data safety);
+   - the merged release manifest has exactly the five SMS permissions plus `READ_PHONE_STATE`, no call-log permission, and no `WRITE_SMS` or `READ_PHONE_NUMBERS` (if either comes back, update the declaration and Data safety);
    - no runtime request for any SMS permission;
    - the role dialog lists Transmit; sending, receiving, MMS and quick replies work;
    - role loss stops all SMS reads, writes, sends and notifications;

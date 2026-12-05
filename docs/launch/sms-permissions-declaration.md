@@ -25,7 +25,7 @@ The form appears on App content once a bundle with SMS permissions is uploaded. 
 
 The form lists the SMS permissions found in the bundle. It should show exactly these five, the spec's list. If it shows a call-log permission, a library added it: stop and remove it before declaring.
 
-The Nov 14–16 SMS build (7f94b97), which the port starts from, also had `WRITE_SMS` and `READ_PHONE_NUMBERS` in its manifest. The spec leaves both out. If the build keeps `WRITE_SMS`, that's allowed (it's on the default SMS handler's list): declare it too, as "Saves sent and received texts to the phone's message store, marks them read, and deletes chats the user deletes." If it keeps `READ_PHONE_NUMBERS` (the old build used it to leave the user's own number out of group MMS recipients), it's not on this form, but add it to the list below and to `data-safety.md`.
+The Nov 14–16 SMS build (7f94b97), which the port starts from, also had `WRITE_SMS` and `READ_PHONE_NUMBERS` in its manifest. The spec leaves both out. If the build keeps `WRITE_SMS`, that's allowed (it's on the default SMS handler's list): declare it too, as "Saves sent and received texts to the phone's message store, marks them read, and deletes chats the user deletes." `READ_PHONE_NUMBERS` was tried for the user's own number (to leave them out of group MMS recipients) and dropped on 2026-12-05: the SMS role doesn't grant it (checked on the Android 16 emulator), and the default SMS app reads its own number with `getLine1Number` without it. The 1.1.0 build doesn't have it.
 
 | Permission | Why Transmit needs it |
 | --- | --- |
@@ -37,7 +37,7 @@ The Nov 14–16 SMS build (7f94b97), which the port starts from, also had `WRITE
 
 Not on this form, but in the manifest:
 
-- `READ_PHONE_STATE`: tells SIM cards apart on dual-SIM phones (`sub_id`, the SIM label) and reads the carrier's MMS settings. It's not in the SMS or Call Log groups. The SMS role grants it.
+- `READ_PHONE_STATE`: tells SIM cards apart on dual-SIM phones (`sub_id`, the SIM label) and reads the carrier's MMS settings. It's not in the SMS or Call Log groups. The SMS role grants it. The user's own number (read on the phone, so a group text never lists them) needs no extra permission as the default SMS app.
 - `READ_CONTACTS` and `POST_NOTIFICATIONS`: names, photos and notifications. The SMS role grants both too.
 - **No call-log permissions.** Writing to the message store comes with the role (an app op), so the spec leaves `WRITE_SMS` out of the manifest.
 
@@ -146,6 +146,6 @@ Optional, if it fits in 60 s: in shot 7, a second emulator (`emulator-5556`) bes
 | **No prominent disclosure before message text goes to the AI** (User Data policy: "These requirements also apply to third-party AI integrations") | **Gap.** Since 1.0.8 the free week starts on its own once set up, and the AI note (`ai_disclosure_managed` with the Privacy policy link) shows only if it fails. Put that note right under Continue on "Make Transmit your texting app" (and on the Pair step); tapping Continue is the consent. A small app change: the owner decides. | **Open** |
 | **Privacy policy or Data safety doesn't match** | Both updated for SMS mode in the same commit as this file. Deploy the Worker before submitting. | Drafted; not deployed |
 | **SMS data used for something else** (ads, profiling, selling, uploading history: Spyware and User Data policies) | Only the text of messages being translated leaves the phone, straight to the AI provider, with speakers labelled "Me" or "Them". Never to Transmit's server, no ads, and Analytics events carry no message data. | True today; keep it so |
-| **Extra permissions, from libraries or the old build** | Check the merged release manifest before uploading: the five SMS permissions plus `READ_PHONE_STATE` (and `WRITE_SMS` or `READ_PHONE_NUMBERS` only if the port kept them on purpose, see step 1), and no call-log permission. | Check in the build |
+| **Extra permissions, from libraries or the old build** | Check the merged release manifest before uploading: the five SMS permissions plus `READ_PHONE_STATE` (no `WRITE_SMS` or `READ_PHONE_NUMBERS`, see step 1), and no call-log permission. | Check in the build |
 | **Emergency texts held back** | Texts to emergency numbers are never gated by the paywall or translation (spec). | Spec; test on the emulator |
 | **Publishing blocked while the declaration is pending** | Upload 1.1.0 only when everything is ready (`launch-checklist.md`, 1.1.0). Don't replace a pending release; that delays review. For an urgent fix meanwhile, a build without the SMS permissions gets a normal review (it drops SMS mode). | Process |

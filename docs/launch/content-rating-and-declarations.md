@@ -135,7 +135,7 @@ SMS mode (`docs/product/sms-mode.md`) makes Transmit the default SMS app through
 | `READ_PHONE_STATE` | The SMS role | No form. Dual SIM (`sub_id`, the SIM label) and the carrier's MMS settings. Used on the phone only. |
 | `READ_CONTACTS`, `POST_NOTIFICATIONS` | The SMS role in SMS mode; a runtime prompt in Google Messages mode, as today | No form |
 
-- Still no call-log permissions. The spec also leaves out `WRITE_SMS` (the role gives write access) and `READ_PHONE_NUMBERS`, which the Nov 14–16 build had; check the merged manifest (`sms-permissions-declaration.md`, step 1).
+- Still no call-log permissions. The build also leaves out `WRITE_SMS` (the role gives write access) and `READ_PHONE_NUMBERS` (the role doesn't grant it, and the own number is read without it; checked 2026-12-05), which the Nov 14–16 build had; check the merged manifest (`sms-permissions-declaration.md`, step 1).
 - The foreground service declaration doesn't change: the connection service runs only in Google Messages mode.
 - The content rating, target audience, ads and financial features answers don't change.
 

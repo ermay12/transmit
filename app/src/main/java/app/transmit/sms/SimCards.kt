@@ -9,6 +9,7 @@ import android.telephony.SmsManager
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
+import android.util.Log
 import app.transmit.messaging.PhoneNumbers
 
 /**
@@ -76,17 +77,29 @@ class SimCards(private val context: Context) {
     }
 
     /**
-     * Each SIM's number as the phone knows it. `getLine1Number` answers the default SMS app (it holds READ_SMS), so no
-     * READ_PHONE_NUMBERS is needed. Many SIMs don't carry their number; then it's learned from MMS instead.
+     * Each SIM's number as the phone knows it, so the user is never listed among a group's people (which would also
+     * fork the group into a second thread). `getLine1Number`, else the subscription's number: both answer the default
+     * SMS app, which Android lets read the number (it holds READ_SMS and the WRITE_SMS app op).
+     *
+     * Not `SubscriptionManager.getPhoneNumber`, which would also ask the carrier and IMS: it insists on
+     * READ_PHONE_NUMBERS, and the SMS role doesn't grant that (both checked on Android 16, 2026-12-05), so the manifest
+     * leaves it out. Many SIMs don't carry their number at all; then it's learned from MMS instead ([learnOwnNumber]).
      */
     @Suppress("DEPRECATION")
     @SuppressLint("MissingPermission", "HardwareIds")
     private fun reportedNumbers(): Set<String> {
-        val telephony = context.getSystemService(TelephonyManager::class.java) ?: return emptySet()
-        val subs = active().map { it.subscriptionId }.ifEmpty { listOf(SubscriptionManager.getDefaultSubscriptionId()) }
-        return subs.mapNotNull { id ->
-            runCatching { (if (id >= 0) telephony.createForSubscriptionId(id) else telephony).line1Number }.getOrNull()
-        }.filter { it.isNotBlank() }.toSet()
+        val telephony = context.getSystemService(TelephonyManager::class.java)
+        val subs = active()
+        val ids = subs.map { it.subscriptionId }.ifEmpty { listOf(SubscriptionManager.getDefaultSubscriptionId()) }
+        val sources = ArrayList<String>()
+        val numbers = ids.mapNotNull { id ->
+            runCatching { telephony?.let { t -> (if (id >= 0) t.createForSubscriptionId(id) else t).line1Number } }
+                .getOrNull()?.takeIf { it.isNotBlank() }?.also { sources += "line1" }
+                ?: subs.firstOrNull { it.subscriptionId == id }?.number?.takeIf { it.isNotBlank() }?.also { sources += "subscription" }
+        }.toSet()
+        // Which source answered, never the number.
+        Log.i(TAG, "Own numbers: ${numbers.size} of ${ids.size} SIMs (${sources.joinToString().ifEmpty { "none" }})")
+        return numbers
     }
 
     /** The carrier's MMS limits for [subId]. */
@@ -111,6 +124,7 @@ class SimCards(private val context: Context) {
 
     companion object {
         const val INSERT_ADDRESS_TOKEN = "insert-address-token"
+        private const val TAG = "SimCards"
         private const val KEY_LEARNED = "learned_own_numbers"
         /** When the carrier says nothing: a size every carrier takes. */
         private const val DEFAULT_MAX_BYTES = 300 * 1024
