@@ -165,10 +165,13 @@
             android:name=".sms.MmsStatusReceiver"
             android:exported="false" />
 
-        <!-- The default SMS app changed: SMS mode starts or ends (app.transmit.transport.ModeResolver). -->
+        <!--
+        The default SMS app changed: SMS mode starts or ends (app.transmit.transport.ModeResolver). Exported because the
+        phone process sends it, and finds the receiver only if it is; all it does is check the role again.
+        -->
         <receiver
             android:name=".transport.DefaultSmsAppReceiver"
-            android:exported="false">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.provider.action.DEFAULT_SMS_PACKAGE_CHANGED" />
             </intent-filter>
