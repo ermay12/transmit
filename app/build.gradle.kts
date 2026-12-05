@@ -25,6 +25,8 @@ android {
         // Counts up with every commit, so each build installs over the last, whether built locally or by GitHub Actions.
         versionCode = commitCount
         versionName = "1.0.9"
+        // Firebase Analytics may run (TransmitApp decides when); false only in smstest.
+        buildConfigField("boolean", "ANALYTICS", "true")
     }
 
     signingConfigs {
@@ -45,12 +47,38 @@ android {
     }
 
     buildTypes {
+        debug {
+            // The debug manifest's firebase_analytics_collection_deactivated: debug builds count, as testers.
+            manifestPlaceholders["analyticsDeactivated"] = "false"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // For Google Play, the upload key. Otherwise the debug key, so sideloaded builds and `installRelease` work.
             signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug")
+        }
+        // The debug build as "Transmit Test" (com.ermay12.transmit.smstest), which installs beside the Play copy, to try
+        // SMS mode on a phone whose real Transmit must stay as it is (docs/product/sms-phone-test.md). Everything debug
+        // has (the fake AI access, the Settings debug panels) and no analytics: Firebase is deactivated in the
+        // manifest, never turned on, and src/smstest/google-services.json is the Play app's with this package name,
+        // only so the google-services plugin finds a client.
+        create("smstest") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".smstest"
+            versionNameSuffix = "-smstest"
+            matchingFallbacks += "debug"
+            manifestPlaceholders["analyticsDeactivated"] = "true"
+            buildConfigField("boolean", "ANALYTICS", "false")
+        }
+    }
+
+    sourceSets {
+        // smstest is debug's code, resources and manifest, plus src/smstest (its app name and Firebase file).
+        getByName("smstest") {
+            java.srcDir("src/debug/java")
+            res.srcDir("src/debug/res")
+            manifest.srcFile("src/debug/AndroidManifest.xml")
         }
     }
 

@@ -16,5 +16,10 @@
             android:name="app.transmit.notify.DebugNotificationsReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP" />
+        <!--
+        "true" in the smstest build ("Transmit Test"), whose events must never reach the Play app's Google Analytics:
+        Firebase then sends nothing, whatever the app asks. Debug builds send theirs, marked as a tester's.
+        -->
+        <meta-data android:name="firebase_analytics_collection_deactivated" android:value="${analyticsDeactivated}" />
     </application>
 </manifest>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The smstest build: told apart from the Play copy in the launcher, the SMS role dialog and Default apps. -->
+    <string name="app_name">Transmit Test</string>
+</resources>

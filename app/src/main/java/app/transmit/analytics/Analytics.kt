@@ -18,7 +18,7 @@ import java.net.URI
  * Only the events below are sent, and their parameters are fixed words, never message text, names, phone numbers,
  * email addresses or contacts. The manifest turns off the Advertising ID, ANDROID_ID, ad personalization and automatic
  * screen events. [start] turns collection on only for copies installed from Google Play (and debug builds, for
- * testing); a GitHub APK sends nothing.
+ * testing); a GitHub APK sends nothing, and neither does the smstest build ("Transmit Test").
  *
  * Firebase adds its automatic events (first_open, session_start, user_engagement, app_update, os_update, app_remove,
  * in_app_purchase) with the device model, Android version, app version, language and a country from the IP address.

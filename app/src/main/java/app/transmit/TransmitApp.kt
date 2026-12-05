@@ -314,8 +314,12 @@ class TransmitApp : Application(), Configuration.Provider, SingletonImageLoader.
     override fun onCreate() {
         super.onCreate()
         // The setup funnel: only the Play copy counts it (a GitHub APK sends nothing), and debug builds for testing,
-        // marked as a tester's so they never count as a real user.
-        Analytics.start(this, enabled = BuildConfig.DEBUG || PlayAccessBackend.installedFromPlay(this), alwaysTester = BuildConfig.DEBUG)
+        // marked as a tester's so they never count as a real user. The smstest build ("Transmit Test") never does.
+        Analytics.start(
+            this,
+            enabled = BuildConfig.ANALYTICS && (BuildConfig.DEBUG || PlayAccessBackend.installedFromPlay(this)),
+            alwaysTester = BuildConfig.DEBUG,
+        )
         container = AppContainer(this)
         container.notifier.createChannels()
         container.shortcuts.start(container.scope)
