@@ -51,6 +51,9 @@ import app.transmit.gm.GmTransport
 import app.transmit.messaging.NewReaction
 import app.transmit.messaging.TransportEvents
 import app.transmit.transport.LiveWorkspace
+import app.transmit.transport.ModeResolver
+import app.transmit.transport.PrefsModeStore
+import app.transmit.transport.SmsRole
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -113,6 +116,15 @@ class AppContainer(val context: Context) {
             }
         },
     )
+    /**
+     * SMS or RCS mode, from the SMS role, the Google Messages pairing and what was stored (docs/product/sms-mode.md).
+     * Re-decided on every resume (MainActivity), when the default SMS app changes and when the pairing does.
+     */
+    val modes = ModeResolver(
+        PrefsModeStore(context), roleHeld = { SmsRole.held(context) }, gmPaired = { bridge.isPaired },
+        onboarded = { settings.current().onboarded },
+    )
+
     /** RCS mode's inbox, sending and connection. */
     private val gm = GmTransport(
         bridge, GmInbox(context, db, bridge), GmSender(context, db.gmDao(), dao, bridge, scope, events::sendFailed), scope,
@@ -168,6 +180,9 @@ class AppContainer(val context: Context) {
     }
 
     init {
+        scope.launch { modes.migrate() }
+        // Pairing, unpairing or a pairing that ended can change the mode.
+        scope.launch { bridge.state.collect { modes.refresh() } }
         // Back online after an outage, reconnect now rather than when the retry's wait runs out.
         context.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {

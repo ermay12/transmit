@@ -108,6 +108,15 @@
             </intent-filter>
         </receiver>
 
+        <!-- The default SMS app changed: SMS mode starts or ends (app.transmit.transport.ModeResolver). -->
+        <receiver
+            android:name=".transport.DefaultSmsAppReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.provider.action.DEFAULT_SMS_PACKAGE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Attachments, downloaded from Google Messages and decrypted on first use. -->
         <provider
             android:name=".gm.MediaProvider"

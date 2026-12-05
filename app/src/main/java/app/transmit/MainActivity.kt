@@ -126,7 +126,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // The same check whichever way the app came back: the launcher, Recents, a notification, Google Play.
+        // The same checks whichever way the app came back: the launcher, Recents, a notification, Google Play, or
+        // Settings, where the default SMS app may have changed.
+        app.container.modes.refresh()
         app.container.checkAccess()
     }
 
