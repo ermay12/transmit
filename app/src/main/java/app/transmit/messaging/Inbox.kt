@@ -21,7 +21,10 @@ interface Inbox {
 
     suspend fun recipientsForThread(threadId: Long): List<String>
 
-    /** The newest [limit] messages (before [beforeMs]), newest first. */
+    /**
+     * The newest [limit] messages (before [beforeMs]), newest first. Without [beforeMs] this may also fetch newer or
+     * older ones from the source; with it, only what's already on the device is read and nothing is fetched.
+     */
     suspend fun messages(threadId: Long, limit: Int, beforeMs: Long? = null): List<Message>
 
     suspend fun message(key: String): Message?

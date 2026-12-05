@@ -43,7 +43,7 @@ class DemoSession(private val app: AppContainer) {
         val policy = ChatPolicy(dao, inbox, contacts)
         val budget = BudgetManager(dao, policy)
         val tutor = Tutor(app.ai, app.settings, budget, dao, app.access)
-        val translations = TranslationManager(dao, tutor, policy, inbox, app.settings, app.access)
+        val translations = TranslationManager(dao, tutor, policy, inbox, app.settings, app.access, scope)
         inbox.onReply = { threadId, key -> translations.translateIncoming(threadId, key) }
         workspace = Workspace(app, demo = true, dao, inbox, inbox, inbox, contacts, policy, budget, tutor, translations)
 
@@ -55,9 +55,10 @@ class DemoSession(private val app: AppContainer) {
                 dao.upsertChatSettings(ChatSettingsEntity(chat.threadId, autoTranslate = true, targetLang = lang.code, name = chat.groupName))
             }
             for ((threadId, key, wrote) in inbox.written()) translations.storeSelf(key, threadId, lang, wrote)
-            // Like real chats, whose new messages are translated as they arrive: the newest of each, once AI is on.
+            // Like real chats, whose new messages were translated as they arrived: in the background, once AI is on, after
+            // what's on screen.
             app.access.access.map { it?.canUseAi == true }.distinctUntilChanged().filter { it }.collect {
-                for (id in inbox.threadIds) translations.autoTranslate(id, inbox.messages(id, 50))
+                for (id in inbox.threadIds) translations.translateInBackground(id, inbox.messages(id, 50))
             }
         }
     }

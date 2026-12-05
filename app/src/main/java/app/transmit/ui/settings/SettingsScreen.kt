@@ -74,7 +74,6 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material3.AlertDialog
@@ -402,10 +401,6 @@ private fun OwnKeySettings(
     StepperRow(
         Icons.Default.History, stringResource(R.string.settings_context_messages), stringResource(R.string.settings_context_messages_summary),
         s.contextMessages, 0..12, vm::setContextMessages,
-    )
-    StepperRow(
-        Icons.Default.DoneAll, stringResource(R.string.settings_translate_on_open), stringResource(R.string.settings_translate_on_open_summary),
-        s.backfillCount, 0..50, vm::setBackfill, step = 4,
     )
     Row0(Icons.Default.BarChart, stringResource(R.string.settings_usage), stringResource(R.string.settings_usage_summary), onClick = onUsage)
 }

@@ -48,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +94,7 @@ import app.transmit.ui.pairing.BridgeBanner
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 
 @Composable
@@ -160,6 +162,14 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onPair: () -> Unit, onPlan
             .distinctUntilChanged()
             .collect { last -> if (last >= listState.layoutInfo.totalItemsCount - 10) vm.loadMore() }
     }
+    // Automatic translation follows the bubbles on screen, newest first (the list is reversed), until the chat is left.
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String } }
+            .filter { it.isNotEmpty() }
+            .distinctUntilChanged()
+            .collect(vm::onScreen)
+    }
+    DisposableEffect(vm) { onDispose { vm.offScreen() } }
     SearchScroll(search, items, listState)
 
     Scaffold(

@@ -201,8 +201,6 @@
     <string name="settings_budget_per_chat">Per chat, monthly</string>
     <string name="settings_context_messages">Context messages</string>
     <string name="settings_context_messages_summary">Earlier messages sent with each request</string>
-    <string name="settings_translate_on_open">Translate on open</string>
-    <string name="settings_translate_on_open_summary">Older messages translated when a chat opens</string>
     <string name="settings_usage">Usage</string>
     <string name="settings_usage_summary">What your key spent this month, by feature and chat</string>
 
