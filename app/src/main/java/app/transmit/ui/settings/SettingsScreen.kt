@@ -128,6 +128,8 @@ import app.transmit.data.ScriptDisplay
 import app.transmit.ui.components.LanguagePickerDialog
 import app.transmit.ui.components.ScriptDisplaySelector
 import app.transmit.gm.BridgeState
+import app.transmit.transport.AppMode
+import app.transmit.transport.ModeBuild
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -140,8 +142,11 @@ fun SettingsScreen(
     onPlans: () -> Unit,
     /** Opens straight into "Use my own AI key", e.g. from a chat's translation-is-off prompt. */
     openOwnKey: Boolean = false,
+    /** SMS mode's Turn on RCS, in place of the Google Messages row. */
+    onTurnOnRcs: () -> Unit = {},
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val smsMode = vm.mode.collectAsStateWithLifecycle().value == AppMode.SMS
     val access by vm.access.collectAsStateWithLifecycle()
     val spent by vm.spent.collectAsStateWithLifecycle()
     vm.keyVersion.collectAsStateWithLifecycle().value // recompose when keys change
@@ -234,23 +239,29 @@ fun SettingsScreen(
             SwitchRow0(Icons.Default.Send, stringResource(R.string.settings_translate_sent), s.translateOutgoing, vm::setTranslateOutgoing)
 
             Section("Messages")
-            val paired = bridge !is BridgeState.Unpaired && bridge !is BridgeState.LoggedOut
-            val status = when (val b = bridge) {
-                BridgeState.Unpaired -> "Not paired"
-                is BridgeState.LoggedOut -> "Disconnected · pair again"
-                is BridgeState.Pairing -> "Pairing…"
-                BridgeState.Connecting -> "Connecting…"
-                is BridgeState.Connected -> when {
-                    b.inactive -> "Paired · Messages for Web is open elsewhere"
-                    !b.phoneResponding -> "Paired · phone not responding"
-                    b.trouble != null -> "Paired · ${b.trouble}"
-                    else -> "Connected"
+            if (smsMode) {
+                // Transmit is the texting app: Google Messages isn't connected (pairing it here would leave SMS mode
+                // running), so the way to RCS is the same as the inbox banner's.
+                Row0(Icons.Default.Sms, stringResource(R.string.rcs_title), stringResource(R.string.rcs_banner), onClick = onTurnOnRcs)
+            } else {
+                val paired = bridge !is BridgeState.Unpaired && bridge !is BridgeState.LoggedOut
+                val status = when (val b = bridge) {
+                    BridgeState.Unpaired -> "Not paired"
+                    is BridgeState.LoggedOut -> "Disconnected · pair again"
+                    is BridgeState.Pairing -> "Pairing…"
+                    BridgeState.Connecting -> "Connecting…"
+                    is BridgeState.Connected -> when {
+                        b.inactive -> "Paired · Messages for Web is open elsewhere"
+                        !b.phoneResponding -> "Paired · phone not responding"
+                        b.trouble != null -> "Paired · ${b.trouble}"
+                        else -> "Connected"
+                    }
                 }
+                Row0(Icons.Default.Sms, "Google Messages", status, trailing = {
+                    if (paired) TextButton(onClick = { confirmUnpair = true }) { Text("Unpair") }
+                    else TextButton(onClick = onPair) { Text("Pair") }
+                }) { if (!paired) onPair() }
             }
-            Row0(Icons.Default.Sms, "Google Messages", status, trailing = {
-                if (paired) TextButton(onClick = { confirmUnpair = true }) { Text("Unpair") }
-                else TextButton(onClick = onPair) { Text("Pair") }
-            }) { if (!paired) onPair() }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Notifications, null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(16.dp))
@@ -264,7 +275,8 @@ fun SettingsScreen(
                     ) { Text(v.label, maxLines = 1) }
                 }
             }
-            if (googleMessagesInstalled) {
+            // Double alerts come from Google Messages being the texting app beside Transmit: not in SMS mode.
+            if (googleMessagesInstalled && !smsMode) {
                 Spacer(Modifier.height(4.dp))
                 Row0(Icons.Default.NotificationsOff, stringResource(R.string.settings_double_alerts), stringResource(R.string.settings_double_alerts_summary)) {
                     doubleAlerts = true
@@ -333,6 +345,7 @@ fun SettingsScreen(
                 }
             }
             AccessBuild.DebugPanel(vm.accessManager)
+            ModeBuild.DebugPanel()
         }
 
         when (pick) {
