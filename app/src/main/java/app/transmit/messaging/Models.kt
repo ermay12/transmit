@@ -115,4 +115,4 @@ data class OutgoingAttachment(
 )
 
 class AttachmentTooLargeException(val name: String, val limitBytes: Int) :
-    Exception("$name is too large to send (limit ${limitBytes / 1_000_000} MB)")
+    Exception("$name is too large to send (limit ${if (limitBytes >= 1_000_000) "${limitBytes / 1_000_000} MB" else "${limitBytes / 1000} KB"})")
