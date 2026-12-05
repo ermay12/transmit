@@ -319,3 +319,42 @@ Phase 3 is merged (`adfb935`; only these Progress notes conflicted, both kept), 
 The SMS-permissions video (`docs/launch/sms-permissions-declaration.md`, "Demo video script") was recorded on emulator-5554 with a release build of `2c64607` and the review key. The release build did everything in the script: role dialog, translated inbox and notification, tutor check, send, and Connect Google Messages after Settings gave the role to Messages. Two app issues turned up between takes (not fixed, no code changed):
 - **Stale translation on a reused id.** The SMS provider has no AUTOINCREMENT: deleting the newest rows makes the next text reuse their `_id`. A new incoming text with a deleted text's id showed the deleted text's cached translation (keyed `s<id>`), without its second sentence. On a phone this follows deleting the newest texts or a chat. Translations cached by message key should check the text (or its hash) too.
 - **A send stuck at "Sending".** Send was tapped while the reply was still being prepared (slow AI), and the role went to Messages a few seconds later. Nothing reached the message store. Once the role came back, the chat and the inbox showed the reply as "Sending" indefinitely, until it was deleted by hand.
+
+### Real-phone test, 2026-12-05
+
+On Eric's Pixel (dual SIM) with the `smstest` build, per `sms-phone-test.md`.
+
+**First session**, before the fixes below:
+- **Passed:** role and permissions; history, including the RCS mirror; SMS in and out in about 3 s; MMS in and out; notifications with inline reply; tapbacks both ways; own number via line1; the dual SIM label; the switch flow.
+- **RCS fallback:** RCS 1:1 chats fell back to SMS within about 2–3 minutes of the role change.
+- **Google Messages' RCS status:** "Disconnected" while it wasn't the default; "Connected" 26 s after the role came back.
+- **Found:** raw RCS stand-in addresses as chat titles, with one RCS group listed as two threads; "Received (error -1)" in Details; two MMS acknowledgements per download, one answered 404 by the MMSC; "Open Messages" resuming Google Messages on whatever screen it was left.
+- **Untested:** group MMS; retry.
+
+**Fixes** (`2858433`, `6ee4716`), with unit tests:
+- **RCS stand-ins** (`RcsAddresses`): never shown raw. An RCS group shows its people, read from its newest messages' MMS addresses (Google Messages writes received ones TO the user, CC the group). A business shows its name from the RBM agent id, else "Business chat"; otherwise "RCS group".
+- **Duplicate threads:** threads with the identical stand-in are one conversation, under the lowest thread id.
+- **No sending to stand-ins:** the chat shows "RCS chats can't be answered by SMS · Turn on RCS" in place of the compose bar. Share targets leave such chats out, and SmsSender refuses any send there.
+- **Details:** an error code shows only for a failed message; our inserts write `error_code` 0.
+- **MMS acknowledgement:** exactly one per download, M-NotifyResp.ind (Retrieved) with the notification's transaction id, as AOSP does.
+- **"Open Messages"** launches Google Messages with NEW_TASK | CLEAR_TASK.
+- **MMS notification picture:** shown in SMS mode only (MessagingStyle `setData`, read granted to System UI).
+- **Reused ids** (demo video): keys are `s<id>-<date>` / `m<id>-<seconds>`, and a retried SMS moves its translation along.
+- **Stuck "Sending"** (demo video): outbox recovery runs on every entry into SMS mode. Back from another texting app, every earlier send is marked failed with Retry.
+
+**Re-verification** with `6ee4716` (role held 15½ minutes):
+- **Inbox:**
+  - Searching "rcs.google" or "rbm.goog" finds nothing, and no title on the first three screens has an "@".
+  - The group that was two threads shows once, titled with its people.
+  - One business chat shows as "Business chat". No group fell back to "RCS group".
+- **Details** on a received SMS: "Received", no error.
+- **Turn on RCS:**
+  - With Google Messages left on its settings, Open Messages opened its main screen with "Set default SMS app".
+  - Accepted there. Back in Transmit Test: Connect Google Messages → Keep using SMS in Transmit → role dialog → SMS mode.
+- **Not verified on a phone:**
+  - **MMS acknowledgement and notification picture.** An SMS and a photo MMS to the phone's own number were sent (MMSC answered OK), but neither came back within 10 minutes, so the self-thread loopback doesn't work on this line. Recheck with an MMS from another phone. Expect, under tag `MmsDownloads`: "MMS acknowledgement sent: notifyresp", then "MMS acknowledgement notifyresp: result=-1 http=200".
+  - **Read-only notice in an RCS group chat.** Not opened, to leave its unread state alone.
+- **Cleanup:**
+  - The two test messages were deleted in Transmit Test.
+  - The role went back to Google Messages (verified).
+  - Transmit Test was uninstalled and the test image deleted.
