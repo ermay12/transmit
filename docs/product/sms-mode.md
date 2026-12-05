@@ -17,7 +17,7 @@ Agreed with the owner on 2026-12-04. Branch `sms-mode`. One release; other Play 
 
 **Mode rules, in order:**
 1. Transmit holds the SMS role → SMS mode.
-2. Else a Google Messages session is paired → RCS mode.
+2. Else a Google Messages session is paired → RCS mode. Leaving SMS mode (stored SMS), the session must actually connect first: a stored pairing that turns out to have expired leaves the user on Connect Google Messages, never in RCS mode's Disconnected inbox (owner, 2026-12-05). The stored mode becomes RCS only once the link is connected.
 3. Else the stored mode is SMS (the user gave the role away) → show **Connect Google Messages** (see "Switching to RCS" below).
 4. Else the stored mode is RCS, though no longer paired (logged out, unpaired, or the session ended) → stay in RCS mode: today's inbox with its Pair banner, exactly as before SMS mode existed. Existing users are unaffected; they never see onboarding or Connect Google Messages.
 5. Else (nothing stored: a new install, or one that never got past pairing) → onboarding.
@@ -45,7 +45,7 @@ Persist the mode (`NONE` / `SMS` / `RCS`). The UI switches at runtime without a 
 
 ## Inbox in SMS mode
 
-- **Banner at the top:** "You will miss RCS texts until you enable them". Tapping it opens **Turn on RCS**. Keep it simple: one line, tappable.
+- **Banner at the top:** "You will miss RCS texts until you enable them". Tapping it opens **Turn on RCS**. Keep it simple: one sentence, tappable; it may wrap to two lines (owner, 2026-12-05).
 - **History:** Google Messages mirrors 1:1 RCS history into `content://mms` as `ct_t=text/plain` rows (verified on a Pixel, Android 17). Show those as ordinary messages, so the inbox isn't empty. On Android 17 the role holder can read restricted (E2EE) rows.
 
 ## Switching to RCS
@@ -55,12 +55,12 @@ Persist the mode (`NONE` / `SMS` / `RCS`). The UI switches at runtime without a 
 - Steps: "1. Open Messages" / "2. Set Messages as your default SMS app" / "3. Come back to Transmit"
 - Button "Open Messages" launches Google Messages, which asks to become the default.
 - "Not now" returns to the inbox.
-- If Google Messages isn't installed, link to its Play listing.
+- If Google Messages isn't installed, the button reads "Get Google Messages" and opens its Play listing.
 
 An app can't hand the role back itself. The user does it in Google Messages or in Settings.
 
 **Resilience:** detect role loss with a manifest receiver for `Telephony.Sms.Intents.ACTION_DEFAULT_SMS_PACKAGE_CHANGED`, and check `RoleManager.isRoleHeld` on every resume and cold start. The user may switch and come back minutes or days later, or switch by accident (Google Messages nags whenever it's opened). Whenever the stored mode is SMS and the role is gone, every app open shows **Connect Google Messages**:
-- The current Pair layout: "Sign in to the Google account Google Messages uses" / "Tap the matching emoji in Google Messages" / "Come back to Transmit", with button "Connect" opening the existing Google sign-in pairing. If an old GM session is still valid, reconnect without asking.
+- The current Pair layout with its own body, "Connect Transmit to Google Messages to get all your texts, including RCS." (RCS mode's Pair screen keeps its copy), then "Sign in to the Google account Google Messages uses" / "Tap the matching emoji in Google Messages" / "Come back to Transmit", with button "Connect" opening the existing Google sign-in pairing. If an old GM session is still valid, reconnect without asking ("Connecting to Google Messages…" shows meanwhile).
 - Secondary: "Keep using SMS in Transmit" requests the role again (back to SMS mode).
 - No third option: without the role or a pairing there is no data source.
 
@@ -95,7 +95,7 @@ Texting keeps working with translation off: reading, sending, notifications, eve
   - `SMS_DELIVER` receiver writes to the provider first, always, before any translation or UI work.
   - `WAP_PUSH_DELIVER` + MMS download/acknowledge, via `SmsManager.downloadMultimediaMessage` / `sendMultimediaMessage` with carrier config limits.
   - SMS send (multipart), MMS send (images), group MMS.
-  - Sent/delivered status, plus recovery of messages stuck in outbox/failed (retry UI).
+  - Sent status, plus recovery of messages stuck in outbox/failed (retry UI). No delivery reports and no setting for them (owner, 2026-12-05).
 - **Intents the role requires:** `RESPOND_VIA_MESSAGE` service; `SENDTO`/`VIEW` `sms:`/`smsto:`/`mms:` intents open the right chat.
 - **Dual SIM:** `sub_id` and the SIM label.
 - **Contacts:** names and photos via PhoneLookup (the role grants contacts).
@@ -109,6 +109,7 @@ Texting keeps working with translation off: reading, sending, notifications, eve
 
 **Manifest:**
 - Add SEND_SMS, RECEIVE_SMS, READ_SMS, RECEIVE_MMS, RECEIVE_WAP_PUSH and READ_PHONE_STATE (dual SIM). READ_CONTACTS and POST_NOTIFICATIONS are already there or added.
+- No READ_PHONE_NUMBERS: the owner asked for it (2026-12-05) to read the user's own number, but the SMS role doesn't grant it (checked on the emulator), so it was dropped. The default SMS app reads its own number with `getLine1Number` without it.
 - **No call-log permissions.**
 - Never request any SMS permission at runtime: the role grants them.
 
@@ -256,3 +257,49 @@ Gotchas:
 - Connect Google Messages' "Connect" needs a real Google Messages pairing to check end to end (not done: the emulator has none).
 - A stored GM pairing that turns out to be expired after the role is lost lands in RCS mode's inbox with the "Disconnected" Pair banner (rule 4), not on Connect Google Messages, so "Keep using SMS" isn't offered there.
 - New GA custom dimensions to register: event-scoped `mode`, `from`, `via`, `opened`, `switched`; user-scoped `mode`.
+
+### Phase 4 (integration + QA), 2026-12-05
+
+Phase 3 is merged (`adfb935`; only these Progress notes conflicted, both kept), and its worktree and branch are gone. Phase 2's leftovers are closed: Settings shows "Turn on RCS" in SMS mode instead of a "Connecting…" Google Messages row, the `sms_role_*` events fire, and MainActivity roots through `Roots.of(modes.state, onboarded)`.
+
+**Owner decisions applied** (`391c095`..`e816d7f`):
+- **Banner:** may wrap to two lines; text unchanged.
+- **Connect Google Messages:** its own body copy ("Connect Transmit to Google Messages to get all your texts, including RCS."). RCS mode's Pair screen keeps `onboarding_pair_body`.
+- **Expired session:** `ModeRules.resolve` takes `gmConnected` (`GmBridge.isLinked`: the phone answered on the current connection). With SMS stored, a pairing counts only once connected: an expired one leaves the user on Connect Google Messages with "Keep using SMS", and SMS stays stored until the link is up. "Connecting to Google Messages…" shows while a kept pairing is tried, and its logout notifies only in RCS mode. Tests: `ModeResolverTest` (`anExpiredPairingAfterTheRoleWentStillAsksToConnect`, `aWorkingPairingAfterTheRoleWentIsRcsOnceConnected`) and `RootsTest`. This replaces phase 3's last gotcha above.
+- **"Get Google Messages":** Turn on RCS's button reads this when Google Messages can't be launched, re-checked on every resume.
+- **Delivery reports:** none are asked for, and the old `deliveryReports` setting is gone.
+- **Own number:** READ_PHONE_NUMBERS was added, then dropped. On the API 36 emulator the role grants READ_PHONE_STATE (`GRANTED_BY_ROLE`) but not READ_PHONE_NUMBERS, and `SubscriptionManager.getPhoneNumber` throws SecurityException without it. `getLine1Number` answers the default SMS app ("Own numbers: 1 of 1 SIMs (line1)" in logcat; the number itself is never logged). It's read when SMS mode starts. Compliance docs updated; the permission list is unchanged.
+- **Debug fake role:** off unless set. The SMS transport and RespondViaMessage check `SmsRole.heldByAndroid`, never the fake.
+
+**QA on emulator-5554, real role, debug build** (screenshots kept outside the repo):
+
+| Step | Result |
+|---|---|
+| 1. Fresh install → languages → texting app → real role dialog → inbox | Pass. No other prompts. Role grants contacts, notifications, phone state and the five SMS permissions. Free week started silently. Events: `sms_role_requested`, `sms_role_granted`, `trial_started`, `onboarding_finished`, `paired {method=sms_role, mode=sms}`; user property `mode=sms`. |
+| 2. Inbox: names, previews top-first, banner | Pass. Rows 1–3 translate together (3 workers), then rows 4–5. |
+| 3. Chat: visible messages, then scroll back | Pass. A 30-message thread: all visible translate within about 2 s. Scrolling back shows the shimmer, then translations. Three batches land in the same frame, so "bottom first" is covered by unit tests only. |
+| 4. Incoming: foreground, background, after `am kill`; reply and mark read from the notification | Pass. Each is stored, notified with its translation and in the chat. Reply sent and the chat marked read. |
+| 5. Send, New chat to a new number, tapback in and out | Pass. Incoming `Loved “…”` shows ❤️; reacting sends `Liked “…”`. |
+| 6. Banner → Turn on RCS → Google Messages takes the role → back | Pass. Connect Google Messages with the new copy, also after `am kill` and reopening. Transmit posts nothing while Google Messages has the role, and no bridge runs. "Keep using SMS" → role dialog → SMS inbox with history, including the text that arrived meanwhile. Events: `rcs_banner_tapped`, `rcs_setup_opened_messages`, `sms_role_lost`, `rcs_setup_returned {switched=yes}`, `mode=connect`. With Google Messages disabled, the button reads "Get Google Messages". No real pairing on the emulator. |
+| 7. Free week over (clock +8 days) | Pass. Plans banner, no blocking screen. Inbox, chats, sending, incoming and notifications work untranslated. Clock restored. |
+| 8. Existing unpaired RCS user (settings with `onboarded`, no stored mode) | Pass. Today's inbox with the Pair banner, no onboarding flash and no SMS banner. The stored mode migrated to RCS. |
+| 9. Demo (long-press the texting-app heading) | Pass. Leaving it returns to step 2. "Use RCS with Google Messages instead" → Pair step → Back works. |
+| 10. Release build (R8) | Pass for 1 and 4, including reply and mark read. Its manifest has exactly the five SMS permissions + READ_PHONE_STATE and no debug receivers. A sideloaded release can't start the free week (it needs Play), so the failure step shows and translation wasn't checked in release. |
+
+**Not fixed (for the owner):**
+- Turn on RCS's step 1 still says "Open Messages" when the button says "Get Google Messages".
+- Opening a chat that needs translating shows the originals for about a frame before the shimmer (known).
+
+**Still needs a real phone (owner's OK):**
+- MMS: send, download, group, own-number exclusion, mirrored RCS rows, pictures.
+- A real Google Messages pairing from Connect Google Messages: a kept session reconnecting, and an expired one.
+- The second half of carry-over.
+- Dual SIM.
+- The Play-installed free week in SMS mode.
+- Doze and OEM notification behavior.
+- Whether real carrier SIMs report their number (else it's learned from MMS).
+
+**Gotchas:**
+- versionCode is the commit count, so an APK built before a commit won't install over a newer one (INSTALL_FAILED_VERSION_DOWNGRADE): rebuild.
+- `cmd alarm set-time` leaves texts sent meanwhile future-dated in the store; on this emulator they sort first.
+- `pm clear` keeps the SMS role. Give it to Google Messages first, or onboarding resumes straight into setup.
