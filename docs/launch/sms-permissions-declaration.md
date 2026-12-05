@@ -55,7 +55,7 @@ Transmit asks to become the default SMS app with Android's role dialog during se
 
 ### 3. Instructions for app review
 
-Paste this (1,200 characters). The key is in the App access text, not here.
+Paste this (1,217 characters). The key is in the App access text, not here.
 
 ```text
 Use an Android 12+ phone or emulator that can receive texts. On the Android Emulator, send it a text with:
@@ -63,7 +63,7 @@ adb emu sms send 5550123 "Are we still on for dinner tonight?"
 
 1. Open Transmit. Pick a language to practice (for example Spanish) and the one you speak (English). Tap Continue.
 2. On "Make Transmit your texting app", tap Continue. Android asks to make Transmit the default SMS app: choose Transmit and tap Set as default.
-3. The inbox opens with the texts on the phone. Reviewers can't use the free week, so if "Turn on translation" shows, tap "Use my own AI key", choose OpenRouter, paste the key from the App access instructions and tap Save.
+3. Reviewers can't use the free week, so "Turn on translation" may show next: tap "Use my own AI key", choose OpenRouter, paste the key from the App access instructions and tap Save. The inbox opens with the texts on the phone, in Spanish.
 4. Send a text to the device. Transmit saves it, notifies you and shows it in Spanish. Tap it to see the original.
 5. Reply in Spanish (the check icon gives feedback) and tap Send. It goes out as a normal SMS, in English.
 6. To see the app when it isn't the default: Settings > Apps > Default apps > SMS app > Messages. Transmit stops reading and sending texts and shows "Connect Google Messages", with "Keep using SMS in Transmit" to ask again.
@@ -74,6 +74,8 @@ No SIM: long-press the heading in step 2 for a demo inbox with sample chats. It 
 ### 4. Video
 
 Paste the link to the demo video: **[UNLISTED YOUTUBE URL]**. Upload it to YouTube as **Unlisted** (not Private, which reviewers can't open), or to Drive with "Anyone with the link". Check the link in a signed-out window first. Script: [Demo video](#demo-video-script).
+
+The video was recorded on 2026-12-05: `~/Downloads/transmit-1.1.0-sms-declaration.mp4` (57 s, 1920 × 1080, captioned, no audio). It isn't in the repo. YouTube: upload it as Unlisted, title "Transmit: default SMS app demo", "No, it's not made for kids", then paste the `youtu.be` link here and in the form.
 
 ### 5. Access to restricted content
 
@@ -95,40 +97,42 @@ For your answers and for any reviewer question:
 
 ## Demo video script
 
-**Goal:** show the role dialog, then texts arriving and translated, in about 55 s. Captioned, no audio needed. Recorded on the emulator only: agents never touch the phones, and no real chats or numbers may show.
+**Goal:** show the role dialog, then texts arriving and translated, in under 60 s. Captioned, no audio needed. Recorded on the emulator only: agents never touch the phones, and no real chats or numbers may show.
+
+Recorded on 2026-12-05 as below (57 s), from a release build of `2c64607` (versionCode 250).
 
 ### Setup
 
-1. `emulator-5554` (API 36, Google APIs image, English). Always pass `-s emulator-5554` to adb.
-2. Add two made-up contacts in the emulator's Contacts app, the names the store screenshots use: **Kyle** (555-0123) and **Rachel** (555-0145).
-3. Give the phone some history before installing Transmit. Google Messages is still the default, so these land in the message store:
-   ```sh
-   adb -s emulator-5554 emu sms send 5550123 "Did you see the game last night?"
-   adb -s emulator-5554 emu sms send 5550145 "Can you send me the address for Saturday?"
-   ```
-4. Install the 1.1.0 release APK (upload-key build). It's not from Play, so the free week won't start: you'll add an AI key off camera (a `transmit-*` key; never show it).
-5. Record with `adb -s emulator-5554 shell screenrecord /sdcard/take1.mp4` (3 minutes at most per file), and pull the files. Assemble and caption them as for the foreground service video (`fgs-video/README.md`, `compose.py`): 1920 × 1080, the phone in the middle, captions beside it in large type.
+1. `emulator-5554` (API 36, Google APIs image, English). Always pass `-s emulator-5554` to adb. It has 2 GB of RAM: if it's swapping, run `adb shell am kill-all` first. Before that, the keyboard took 3 s to open and each AI call 10–25 s.
+2. Four made-up contacts (`content insert` into `raw_contacts` and `data` works from the shell): **Kyle** (555-0123), **Rachel** (555-0145), **Ana** (555-0177) and **Ben** (555-0142).
+3. Give the phone some history before Transmit is the default. `adb shell appops set com.android.shell WRITE_SMS allow` lets the shell write the message store; then `content insert --uri content://sms/inbox` (or `/sent`) with `address`, `body`, `date` and `date_sent` in milliseconds, `read` and `seen`. Each chat's newest text is an incoming one, so every preview is translated. Work the dates out on the Mac: the device shell's arithmetic is 32-bit and turned them into 1970. Put the app op back with `appops set com.android.shell WRITE_SMS default` afterwards.
+   - Between takes, don't delete the newest texts to "reset". The provider reuses their `_id`s, and Transmit then shows the deleted text's cached translation on the new text (see `docs/product/sms-mode.md`, "Demo video"). If you must, first add two older texts to another chat so new texts get fresh ids.
+4. Install a release build: `./gradlew assembleRelease` without the upload-key environment variables is signed with the debug key; uninstall the debug build first. It's not from Play, so after the role dialog it shows "Turn on translation" instead of starting the free week. Off camera, tap "Use my own AI key", pick OpenRouter and type the review key from `~/.config/transmit/review-key.env` with `adb shell input text` (never echo it). Wait for the keyboard first: characters typed before it's up are lost.
+5. SystemUI demo mode for the status bar (`am broadcast -a com.android.systemui.demo -e command enter`, then the clock, full battery, wifi only, notification icons hidden), notifications cleared, light theme. Exit demo mode afterwards.
+6. Two takes with `screenrecord --bit-rate 16000000`, pulled to the Mac. Take A: the launcher to Set as default (stop when "Turn on translation" shows). Take B: after the key is saved, from the inbox to the end. Assembled as for the foreground service video (`fgs-video/compose.py`): 1920 × 1080, the phone on the left, captions on the right, tap ripples drawn in, waits for the dialog and the AI cut out, two freeze frames on the dialog. The driver and compose scripts were session scratch files and aren't in the repo.
 
 ### Shots
 
-| # | Time | On screen | Action | Caption |
-| --- | --- | --- | --- | --- |
-| 1 | 0–4 s | Title card | | Transmit: a texting app that translates your texts for language practice. Default SMS app demo. |
-| 2 | 4–9 s | Launcher, then onboarding | Tap Transmit's icon. Pick Spanish to practice and English as yours. Continue. | Pick the language you practice |
-| 3 | 9–18 s | "Make Transmit your texting app", then Android's dialog | Tap Continue. Hold on the dialog for 2 s so it can be read. Choose Transmit, tap Set as default. | Transmit asks Android to make it the default SMS app. It asks for SMS permissions no other way. |
-| 4 | 18–24 s | The inbox | Cut the key entry (the "Turn on translation" step). The inbox shows Kyle and Rachel, previews turning Spanish. | Translation on (key entry cut). The texts on the phone, in Spanish. |
-| 5 | 24–33 s | The inbox | Run `adb -s emulator-5554 emu sms send 5550123 "Are we still on for dinner tonight?"`. Transmit's notification drops down, in Spanish. Tap it. | A new SMS arrives. Transmit saves it and shows it in Spanish. |
-| 6 | 33–37 s | Kyle's chat | Tap the new bubble to show the original. | Tap to see the original |
-| 7 | 37–46 s | Kyle's chat, composer | Type "Sí, a las ocho" in the Spanish box, tap the check icon, then Send. The sent bubble shows. | Reply in Spanish. Kyle gets a normal SMS in English. |
-| 8 | 46–55 s | Settings → Apps → Default apps → SMS app | Pick Messages. Go back to Transmit: "Connect Google Messages". | Not the default SMS app any more: Transmit stops reading and sending texts. |
-| 9 | 55–58 s | End card | | Transmit (com.ermay12.transmit) |
+| # | Time | On screen | Caption |
+| --- | --- | --- | --- |
+| 1 | 0–4 s | Title card | Transmit · Default SMS app: permissions demo |
+| 2 | 4–8 s | Launcher → Transmit's icon → "What are you practicing?" (Español, English, Intermediate) → Continue | Open Transmit and pick a language |
+| 3 | 8–12 s | "Make Transmit your texting app", with "Your texts are translated · Privacy policy" → Continue | Transmit never asks for SMS permissions any other way |
+| 4 | 12–18 s | Android's "Set Transmit as your default SMS app?" (held), Transmit picked with Android's description of the role (held), Set as default | Android's default SMS app dialog. The role grants the SMS permissions. |
+| 5 | 18–21 s | The inbox: Rachel, Kyle, Ben, Ana, every preview in Spanish (key entry cut) | The texts already on the phone, in Spanish |
+| 6 | 21–25 s | Launcher; `emu sms send 5550123 "Are we still on for dinner tonight? What time works for you?"`; the shade shows Transmit's notification in Spanish | A new SMS arrives: received, saved to the message store, notified |
+| 7 | 25–33 s | Tap the notification: Kyle's chat, all in Spanish. Tap the new text (the English original), tap again | Tap a text to see the original |
+| 8 | 33–42 s | Type "Si, a las ocho" in the Español box, tap the check: the tutor corrects it to "Sí, a las ocho." and fills in "Yes, at eight." Use the correction | Reply in Spanish |
+| 9 | 42–45 s | Send: the bubble "Sí, a las ocho." | Sent as a normal SMS, in English |
+| 10 | 45–53 s | Settings' Default SMS app page → Messages → launcher → Transmit: "Connect Google Messages" | Not the default SMS app any more: Transmit stops reading, saving and sending texts |
+| 11 | 53–57 s | End card | SMS access only as the default SMS app |
 
-Optional, if it fits in 60 s: in shot 7, a second emulator (`emulator-5556`) beside the first, receiving the English SMS.
+What differs from the first draft of this script: no heads-up showed for the text on this emulator, so shot 6 opens the shade; Settings opens straight on the Default SMS app page; there's no second emulator. The search bar's "<$0.01" pill is the spending shown to anyone using their own key, reviewers included.
 
 ### Before uploading
 
-- No real chats, numbers, names, keys or the developer's home screen. Only Kyle and Rachel.
-- The dialog in shot 3 is sharp and on screen long enough to read.
+- No real chats, numbers, names, keys or the developer's home screen. Only the four made-up contacts.
+- The dialog in shot 4 is sharp and on screen long enough to read.
 - Every translation is the app's real output.
 - 60 s or less. Upload as Unlisted and check the link signed out.
 
@@ -139,9 +143,9 @@ Optional, if it fits in 60 s: in shot 7, a second emulator (`emulator-5556`) bes
 | **"Requested permissions do not match core functionality"** (the most common SMS rejection) | Declare only Default SMS handler. The listing's first lines say Transmit is a default SMS app (`store-listing.md`, proposed for 1.1.0), and the video shows it working as one. | Docs ready; listing to update |
 | **Asking for SMS permissions before being the default** | The role dialog is the only way in; no `requestPermissions` for SMS anywhere. Check the build: no SMS permission in any runtime request, and nothing touches `content://sms` or `content://mms` without the role. | Spec; check in the build |
 | **Not able to do the job of a default SMS app** ("a default SMS handler must be able to send text messages") | Android only offers the role to an app with the `SMS_DELIVER` and `WAP_PUSH_DELIVER` receivers, the `RESPOND_VIA_MESSAGE` service and a `SENDTO` activity for `sms:`, `smsto:`, `mms:` and `mmsto:`. Transmit also sends multipart SMS, MMS and group MMS, downloads MMS, and handles sent and failed status (spec, "Required"). Test it all on the emulator. | Spec; test on the emulator |
-| **Still using SMS access after losing the role** | Role loss is detected at once and on every open. No reads, writes, sends or SMS notifications after it. Shot 8 of the video shows it. | Spec; test on the emulator |
+| **Still using SMS access after losing the role** | Role loss is detected at once and on every open. No reads, writes, sends or SMS notifications after it. Shot 10 of the video shows it. | Spec; test on the emulator |
 | **The listing doesn't describe the SMS function** | The proposed description leads with it. Android's own requirement: "Your app must make its core functionality clear in the Play Store description." | Proposed in `store-listing.md` |
-| **Video missing the feature, or can't be opened** | The script shows the real app, the role dialog, a text arriving translated and a reply going out. Unlisted, checked signed out. | Script ready; to record |
+| **Video missing the feature, or can't be opened** | The script shows the real app, the role dialog, a text arriving translated and a reply going out. Unlisted, checked signed out. | Recorded 2026-12-05; to upload |
 | **Reviewer can't reach the feature** (no SIM, free trial blocked) | The instructions give the emulator command, the review key path and a demo fallback. App access leads with the SMS path. | Docs ready |
 | **No prominent disclosure before message text goes to the AI** (User Data policy: "These requirements also apply to third-party AI integrations") | Since 1.0.8 the free week starts on its own once set up. Right under Continue on "Make Transmit your texting app", the app shows "Your texts are translated · Privacy policy" (the policy linked); tapping Continue is the consent. It doesn't say AI: the owner's rule is that onboarding copy never mentions AI, so the linked privacy policy names the AI provider. The full note (`ai_disclosure_managed`) shows on the free week's failure step and on Plans. The Pair step ("Use RCS with Google Messages instead") has no note. A reviewer could still ask for the disclosure to say where texts go. | Built 2026-12-05 (owner's wording) |
 | **Privacy policy or Data safety doesn't match** | Both updated for SMS mode in the same commit as this file. Deploy the Worker before submitting. | Drafted; not deployed |
