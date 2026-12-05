@@ -131,3 +131,33 @@ Agents **never** touch the physical phones. Always set `ANDROID_SERIAL=emulator-
 ## Progress
 
 Agents append short notes here: what's done, what's next, gotchas.
+
+### Phase 1 (seam), 2026-12-04
+
+Done, with no visible change in RCS mode or the demo (commits `e411f5a`..`d5c8beb`):
+- **Interfaces** (`messaging/Inbox.kt`, `messaging/Transport.kt`): `Transport` = `Inbox` + `Outbox` + `Link` + `capabilities`.
+  - `Inbox` gained `threadIdFor`, `unreadIncoming`, `unreadThreadIds`, `download` (MMS) and `simLabel`.
+  - `Outbox` returns `SendResult`, and `replyTo` is a message key.
+  - `Link.connection` is a neutral `LinkState`. `Capabilities` flags what differs (native reactions, photomoji, replies, the phone's archive, MMS download, new chats, double alerts).
+  - Errors: `TransportException`, plus the `TransportUnavailable` marker (shown as is).
+  - `TransportEvents` (incoming, reacted, read elsewhere, send failed) is implemented once in `AppContainer`. Every transport calls it.
+- **Google Messages**: `gm/GmInbox.kt`, `GmSender.kt` (moved from `messaging/`) and `GmTransport.kt`. The "g" key prefix lives only in `GmMapping.key`/`messageId`. `BridgeState` stays GM-internal: the pairing screen, `BridgeService`, onboarding's Pair step and Settings' Google Messages row.
+- **Modes** (`transport/Modes.kt`, `ModeResolver.kt`):
+  - `TransportMode` is stored in SharedPreferences (`transport`/`mode`).
+  - `container.modes.state` is an `AppMode`: SMS, RCS, CONNECT_GOOGLE_MESSAGES or ONBOARDING.
+  - It's re-decided on resume, at cold start, on pairing changes and by `DefaultSmsAppReceiver`.
+  - Migration runs once: paired or onboarded means RCS, else NONE. Tests: `transport/ModeResolverTest`.
+- **Live workspace** (`transport/LiveWorkspace.kt`): read `container.live.current` or `.workspace`, and never keep one. The notifier, share targets, notification actions, the incoming worker, New chat, Share and MainActivity go through it.
+  - Each transport has its own `Workspace` (policy, translations) on the app database.
+  - On a switch, notifications are cleared, MainActivity restarts at the inbox (only if the inbox is on the back stack), and `GmBridge.disconnect()` runs in SMS mode. `BridgeService` never runs in SMS mode.
+- **SMS slot**: `sms/SmsTransport.kt` is a documented stub. `AppContainer.live`'s `makeSms` builds it lazily. Replace the stub with `SmsInbox`/`SmsSender` bundled like `GmTransport`, and pass `events`.
+
+Gotchas for the next agents:
+- **Rules:** a stored RCS mode without a pairing stays RCS (the inbox offers pairing, as today), so existing users are unaffected. Rule 4, "else onboarding", applies only to NONE.
+- **Routing:** MainActivity's start route still uses `settings.onboarded`. The new first run should route on `container.modes.state`. CONNECT_GOOGLE_MESSAGES falls back to the RCS inbox with its Pair banner for now. Granting the role switches the workspace mid-onboarding, so onboarding has to handle that.
+- **Analytics:** no `sms_role_*` events fire yet. `ModeResolver` only decides.
+- **Settings in SMS mode:** after `disconnect()`, `BridgeState` reads Connecting (there's no idle state), so Settings' Google Messages row would say "Connecting…": hide it. Pairing there would connect GM while the role keeps SMS mode: don't offer it.
+- **SMS → RCS:** the GM catch-up after reconnecting may notify texts from the SMS stretch that the phone still has as unread.
+- **Ids and keys:** thread ids don't collide (GM's are ≥ 10^10). SMS keys must not start with "g": `deleteOrphanPlaceholderTranslations` is GM-only. Per-chat settings and drafts are keyed by thread id, so carrying them over by phone number is still to do.
+- **Role:** `SmsRole.held` stays false until the manifest declares what the role requires.
+- **Tests:** `./gradlew :app:testDebugUnitTest`.
