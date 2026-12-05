@@ -83,7 +83,7 @@ fun PairingScreen(bridge: GmBridge, onDone: () -> Unit, onBack: () -> Unit, sign
         if (started && (state is BridgeState.Connecting || state is BridgeState.Connected)) {
             if (!pairedCounted) {
                 pairedCounted = true
-                Analytics.paired("google")
+                Analytics.paired("google", mode = "rcs")
             }
             onDone()
         }

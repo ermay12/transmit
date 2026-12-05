@@ -52,7 +52,9 @@ import app.transmit.messaging.NewReaction
 import app.transmit.messaging.TransportEvents
 import app.transmit.sms.SmsTransport
 import app.transmit.transport.LiveWorkspace
+import app.transmit.transport.ModeAnalytics
 import app.transmit.transport.ModeResolver
+import app.transmit.transport.PrefsModeAnalyticsStore
 import app.transmit.transport.PrefsModeStore
 import app.transmit.transport.SmsRole
 import java.io.File
@@ -126,6 +128,8 @@ class AppContainer(val context: Context) {
         PrefsModeStore(context), roleHeld = { SmsRole.held(context) }, gmPaired = { bridge.isPaired },
         onboarded = { settings.current().onboarded },
     )
+    /** The mode's user property and events: the role lost, the trip to Google Messages from Turn on RCS. */
+    val modeAnalytics = ModeAnalytics(PrefsModeAnalyticsStore(context))
 
     /** RCS mode's inbox, sending and connection. */
     private val gm = GmTransport(
@@ -191,6 +195,7 @@ class AppContainer(val context: Context) {
 
     init {
         scope.launch { modes.migrate() }
+        scope.launch { modes.state.collect(modeAnalytics::onMode) }
         // Pairing, unpairing or a pairing that ended can change the mode.
         scope.launch { bridge.state.collect { modes.refresh() } }
         // The transport changed: the other one's notifications go, and Google Messages connects only outside SMS mode.
