@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Telephony isn't required: without it (a tablet, say) Transmit works in RCS mode through Google Messages. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -11,6 +14,17 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!--
+    SMS mode (app.transmit.sms): Transmit as the default SMS app. The SMS role grants these, and nothing asks for them
+    any other way. Keep them in step with docs/launch/sms-permissions-declaration.md; no call-log permissions.
+    READ_PHONE_STATE tells SIMs apart and reads the carrier's MMS settings.
+    -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_MMS" />
+    <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!--
     Firebase Analytics asks for the Advertising ID, through Play services and through Android's AdServices; Transmit
     doesn't collect it (see the meta-data below). Its install referrer and AdServices attribution permissions stay:
@@ -55,7 +69,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.APP_MESSAGING" />
             </intent-filter>
-            <!-- "sms:" links start a conversation. -->
+            <!-- "sms:" links start a conversation; the SMS role requires SENDTO for smsto:. -->
             <intent-filter>
                 <action android:name="android.intent.action.SENDTO" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -107,6 +121,49 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!--
+        What the SMS role requires of a default SMS app (with MainActivity's SENDTO): Android sends these only to the
+        default SMS app, protected by the system's own permissions.
+        -->
+        <receiver
+            android:name=".sms.SmsDeliverReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_DELIVER" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".sms.MmsWapPushReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_WAP_PUSH">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.WAP_PUSH_DELIVER" />
+                <data android:mimeType="application/vnd.wap.mms-message" />
+            </intent-filter>
+        </receiver>
+        <!-- "Respond via message" from the incoming-call screen. -->
+        <service
+            android:name=".sms.RespondViaMessageService"
+            android:exported="true"
+            android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.RESPOND_VIA_MESSAGE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="sms" />
+                <data android:scheme="smsto" />
+                <data android:scheme="mms" />
+                <data android:scheme="mmsto" />
+            </intent-filter>
+        </service>
+        <!-- Results of Transmit's own SMS and MMS sends and downloads. -->
+        <receiver
+            android:name=".sms.SmsStatusReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".sms.MmsStatusReceiver"
+            android:exported="false" />
 
         <!-- The default SMS app changed: SMS mode starts or ends (app.transmit.transport.ModeResolver). -->
         <receiver

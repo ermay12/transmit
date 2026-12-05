@@ -51,6 +51,7 @@ import app.transmit.gm.GmTransport
 import app.transmit.messaging.NewReaction
 import app.transmit.messaging.TransportEvents
 import app.transmit.sms.SmsTransport
+import app.transmit.transport.AppMode
 import app.transmit.transport.LiveWorkspace
 import app.transmit.transport.ModeResolver
 import app.transmit.transport.PrefsModeStore
@@ -62,8 +63,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val Context.accessDataStore: DataStore<Preferences> by preferencesDataStore(name = "access")
 
@@ -162,12 +165,32 @@ class AppContainer(val context: Context) {
      * The user's own messages, as the inbox, chats, notifications and share targets work on them: Google Messages', or
      * in SMS mode the phone's own SMS/MMS. Read `live.current` when it's needed; it changes with the mode.
      */
-    val live = LiveWorkspace(
-        modes.state, rcs = Workspace.live(this, gm),
-        // SMS mode's slot: SmsTransport is a stub until SMS mode is built (docs/product/sms-mode.md).
-        makeSms = { Workspace.live(this, SmsTransport(context, events)) },
-        scope = scope,
-    )
+    val live = LiveWorkspace(modes.state, rcs = Workspace.live(this, gm), makeSms = { Workspace.live(this, sms) }, scope = scope)
+
+    /**
+     * SMS mode's inbox, sending and receiving: the phone's own SMS/MMS, while Transmit is the default SMS app. Made on
+     * first use, by SMS mode or by a text arriving (the receivers reach it here).
+     */
+    val sms: SmsTransport by lazy {
+        SmsTransport.create(
+            context, events, scope,
+            enterSmsMode = ::enterSmsMode,
+            deliveryReports = { settings.current().deliveryReports },
+            copyTranslations = { from, to -> dao.copyTranslations(from, to) },
+        )
+    }
+
+    /**
+     * A text arrived for Transmit as the default SMS app: SMS mode is on, or comes on now if the role came a moment ago
+     * and nothing has re-decided the mode yet. False once the role has gone, so nothing is announced.
+     */
+    private suspend fun enterSmsMode(): Boolean {
+        if (modes.state.value != AppMode.SMS) modes.refresh()
+        if (modes.state.value != AppMode.SMS) return false
+        // The workspace follows the mode on the app's scope; wait for it so the alert reads SMS mode's conversations.
+        return withTimeoutOrNull(2_000) { live.workspace.first { it.transport === sms } } != null
+    }
+
     /** Recent conversations in the system share sheet and launcher, and behind notifications. */
     val shortcuts = ConversationShortcuts(context, live, contacts, dao)
     val notifier: Notifier = Notifier(context, live, contacts, dao, settings, shortcuts)
@@ -199,6 +222,11 @@ class AppContainer(val context: Context) {
                 notifier.transportChanged()
                 if (w.transport === gm) BridgeService.start(context) else bridge.disconnect()
             }
+        }
+        // SMS mode's start-up checks (messages left sending, MMS left to download), once SMS mode is on.
+        scope.launch {
+            modes.state.first { it == AppMode.SMS }
+            sms.start()
         }
         // Back online after an outage, reconnect now rather than when the retry's wait runs out.
         context.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(

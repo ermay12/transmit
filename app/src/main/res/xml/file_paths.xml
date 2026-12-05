@@ -2,4 +2,6 @@
 <paths>
     <cache-path name="media" path="gm-media/" />
     <cache-path name="shared" path="shared/" />
+    <!-- MMS PDUs that Android's MMS service reads (sending) and writes (downloading). -->
+    <cache-path name="mms" path="mms/" />
 </paths>
