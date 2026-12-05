@@ -232,6 +232,8 @@ class AppContainer(val context: Context) {
     }
 
     init {
+        // Before anything is posted: notifications from the transport this process didn't start in go.
+        runCatching { notifier.checkTransportAtStart() }.onFailure { Log.w("AppContainer", "Notification check failed", it) }
         scope.launch { modes.migrate() }
         scope.launch { modes.state.collect(modeAnalytics::onMode) }
         // Pairing, unpairing or a pairing that ended can change the mode.

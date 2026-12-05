@@ -39,6 +39,7 @@ import app.transmit.smart.Otp
 import app.transmit.messaging.Attachment
 import app.transmit.messaging.Message
 import app.transmit.transport.LiveWorkspace
+import app.transmit.transport.TransportMode
 import app.transmit.messaging.NewReaction
 import app.transmit.messaging.PhoneNumbers
 import app.transmit.messaging.Reactions
@@ -103,6 +104,9 @@ class Notifier(
     /** Bumped when a conversation's notification is cleared, so a build already under way doesn't bring it back. */
     private val clearedCount = ConcurrentHashMap<Long, Int>()
     private val seeded = AtomicBoolean(false)
+    /** The transport the conversation notifications up now were posted under ([PostedUnder]), kept across restarts. */
+    private val postedPrefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    @Volatile private var postedUnder: String? = null
 
     /** How a conversation's notification is being updated. */
     private enum class Update {
@@ -187,6 +191,7 @@ class Notifier(
 
     private suspend fun post(threadId: Long, how: Update) {
         if (threadId == activeThreadId || !canPost()) return
+        val under = live.transport
         val showing = state.isShowing(threadId)
         when {
             (how == Update.REFRESH || how == Update.READ_ELSEWHERE) && !showing -> return
@@ -282,7 +287,7 @@ class Notifier(
             .setOnlyAlertOnce(!alert)
             .setShortcutId(shortcutId)
             .setLocusId(LocusIdCompat(shortcutId))
-            .setContentIntent(openThreadIntent(threadId))
+            .setContentIntent(openThreadIntent(threadId, under))
             .setDeleteIntent(dismissedIntent(threadId))
             .setWhen(newestAt)
             // Several conversations bundle under one summary, which never alerts itself.
@@ -292,15 +297,16 @@ class Notifier(
         // The newest verification code gets a one-tap copy, ahead of the other actions. On Android 16 the system
         // offers its own copy chip too; one button is enough, and ours also marks the code read.
         received.asReversed().firstNotNullOfOrNull { Otp.find(it.body) }?.let {
-            builder.addAction(copyCodeAction(threadId, it.code, showCode = s.notificationContent != NotificationContent.HIDDEN))
+            builder.addAction(copyCodeAction(threadId, it.code, showCode = s.notificationContent != NotificationContent.HIDDEN, under))
             builder.setAllowSystemGeneratedContextualActions(false)
         }
         builder
-            .addAction(replyAction(threadId))
-            .addAction(markReadAction(threadId))
+            .addAction(replyAction(threadId, under))
+            .addAction(markReadAction(threadId, under))
         if (!alert) builder.setSilent(true)
-        // Opened, read or dismissed while this was being built.
-        if (clearedCount[threadId] != generation) return
+        // Opened, read or dismissed while this was being built, or the transport changed meanwhile.
+        if (clearedCount[threadId] != generation || live.transport != under) return
+        recordPostedUnder(under)
         val posted = runCatching { nm.notify(notificationId(threadId), builder.build()) }.isSuccess
         if (posted) {
             state.posted(NotificationState.Shown(threadId, title, summaryText, newestAt), lines)
@@ -406,12 +412,40 @@ class Notifier(
     }
 
     /**
-     * The transport changed (SMS mode started or ended): every conversation notification belongs to the other one's
-     * conversations, so they all go.
+     * The transport changed (SMS mode started or ended): every conversation notification, and every "Message not sent"
+     * one, belongs to the other one's conversations, so they all go.
      */
     fun transportChanged() {
         seed()
         for (shown in state.showing()) cancel(shown.threadId)
+        runCatching { nm.activeNotifications }.getOrNull().orEmpty()
+            .filter { it.notification.channelId == CHANNEL_FAILURES }
+            .forEach { nm.cancel(it.tag, it.id) }
+        recordPostedUnder(live.transport)
+    }
+
+    /**
+     * At process start: the notifications still up may be from the transport just left. Losing the SMS role ends the
+     * process, so that change is seen only now; left up, their reply, Mark as read and tap would act on the other
+     * transport's conversations. Before anything is posted in this process.
+     */
+    fun checkTransportAtStart() {
+        val now = live.transport
+        val stored = runCatching { postedPrefs.getString(KEY_POSTED_UNDER, null) }.getOrNull()
+        postedUnder = stored
+        if (PostedUnder.mustClear(stored, now)) {
+            Log.i(TAG, "Notifications from the other transport cleared")
+            transportChanged()
+        }
+    }
+
+    /** Whether an action or tap from a notification posted under [posted] would reach the wrong conversations now. */
+    fun isStale(posted: String?): Boolean = PostedUnder.stale(posted, live.transport)
+
+    private fun recordPostedUnder(transport: TransportMode) {
+        if (postedUnder == transport.name) return
+        postedUnder = transport.name
+        runCatching { postedPrefs.edit().putString(KEY_POSTED_UNDER, transport.name).apply() }
     }
 
     private fun remove(threadId: Long) {
@@ -486,11 +520,13 @@ class Notifier(
         if (!canPost() || threadId == activeThreadId) return@withContext
         val name = dao.chatSettings(threadId)?.name
             ?: repo.recipientsForThread(threadId).joinToString(", ") { contacts.lookup(it).displayName }
+        val under = live.transport
+        recordPostedUnder(under)
         val n = NotificationCompat.Builder(context, CHANNEL_FAILURES)
             .setSmallIcon(R.drawable.ic_stat_message)
             .setContentTitle("Message not sent")
             .setContentText("To $name · tap to retry")
-            .setContentIntent(openThreadIntent(threadId))
+            .setContentIntent(openThreadIntent(threadId, under))
             .setAutoCancel(true)
             .build()
         runCatching { nm.notify(notificationId(threadId) + 1, n) }
@@ -554,8 +590,8 @@ class Notifier(
         runCatching { nm.notify(PLAN_ID, n) }
     }
 
-    private fun openThreadIntent(threadId: Long): PendingIntent = PendingIntent.getActivity(
-        context, notificationId(threadId), MainActivity.threadIntent(context, threadId),
+    private fun openThreadIntent(threadId: Long, under: TransportMode): PendingIntent = PendingIntent.getActivity(
+        context, notificationId(threadId), MainActivity.threadIntent(context, threadId, postedUnder = under),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
@@ -566,10 +602,11 @@ class Notifier(
         return PendingIntent.getBroadcast(context, notificationId(threadId), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
-    private fun replyAction(threadId: Long): NotificationCompat.Action {
+    private fun replyAction(threadId: Long, under: TransportMode): NotificationCompat.Action {
         val intent = Intent(context, NotificationActionReceiver::class.java)
             .setAction(NotificationActionReceiver.ACTION_REPLY)
             .putExtra(NotificationActionReceiver.EXTRA_THREAD, threadId)
+            .putExtra(NotificationActionReceiver.EXTRA_TRANSPORT, under.name)
         val pi = PendingIntent.getBroadcast(context, notificationId(threadId), intent, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val input = RemoteInput.Builder(NotificationActionReceiver.KEY_REPLY).setLabel("Reply").build()
         return NotificationCompat.Action.Builder(R.drawable.ic_stat_message, "Reply", pi)
@@ -580,10 +617,11 @@ class Notifier(
             .build()
     }
 
-    private fun copyCodeAction(threadId: Long, code: String, showCode: Boolean): NotificationCompat.Action {
+    private fun copyCodeAction(threadId: Long, code: String, showCode: Boolean, under: TransportMode): NotificationCompat.Action {
         val intent = Intent(context, NotificationActionReceiver::class.java)
             .setAction(NotificationActionReceiver.ACTION_COPY_CODE)
             .putExtra(NotificationActionReceiver.EXTRA_THREAD, threadId)
+            .putExtra(NotificationActionReceiver.EXTRA_TRANSPORT, under.name)
             .putExtra(NotificationActionReceiver.EXTRA_CODE, code)
         val pi = PendingIntent.getBroadcast(context, notificationId(threadId), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Action.Builder(R.drawable.ic_stat_message, if (showCode && code.length <= 10) "Copy $code" else "Copy code", pi)
@@ -591,10 +629,11 @@ class Notifier(
             .build()
     }
 
-    private fun markReadAction(threadId: Long): NotificationCompat.Action {
+    private fun markReadAction(threadId: Long, under: TransportMode): NotificationCompat.Action {
         val intent = Intent(context, NotificationActionReceiver::class.java)
             .setAction(NotificationActionReceiver.ACTION_MARK_READ)
             .putExtra(NotificationActionReceiver.EXTRA_THREAD, threadId)
+            .putExtra(NotificationActionReceiver.EXTRA_TRANSPORT, under.name)
         val pi = PendingIntent.getBroadcast(context, notificationId(threadId), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Action.Builder(R.drawable.ic_stat_message, "Mark as read", pi)
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
@@ -619,6 +658,8 @@ class Notifier(
         const val SUMMARY_ID = Int.MAX_VALUE - 7
         const val GROUP_MESSAGES = "app.transmit.MESSAGES"
         private const val EXTRA_THREAD_ID = "app.transmit.THREAD_ID"
+        private const val PREFS = "notifications"
+        private const val KEY_POSTED_UNDER = "posted_under"
         fun notificationId(threadId: Long) = (threadId % 1_000_000).toInt() * 2
     }
 }

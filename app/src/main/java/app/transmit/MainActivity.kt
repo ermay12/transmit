@@ -35,6 +35,7 @@ import app.transmit.analytics.Analytics
 import app.transmit.data.ModelSlot
 import app.transmit.transport.Root
 import app.transmit.transport.Roots
+import app.transmit.transport.TransportMode
 import app.transmit.ui.modes.ConnectGoogleMessagesScreen
 import app.transmit.ui.modes.TurnOnRcsScreen
 import app.transmit.demo.DemoViewModel
@@ -148,7 +149,10 @@ class MainActivity : ComponentActivity() {
     private fun parse(intent: Intent?): NavRequest? {
         intent ?: return null
         return when (intent.action) {
-            ACTION_VIEW_THREAD -> intent.getLongExtra(EXTRA_THREAD, -1).takeIf { it > 0 }?.let { NavRequest.Thread(it) }
+            ACTION_VIEW_THREAD -> intent.getLongExtra(EXTRA_THREAD, -1).takeIf { it > 0 }
+                // A notification from the transport just left (SMS mode, say): its thread is another transport's.
+                ?.takeUnless { app.container.notifier.isStale(intent.getStringExtra(EXTRA_POSTED_UNDER)) }
+                ?.let { NavRequest.Thread(it) }
             ACTION_OPEN_PLANS -> NavRequest.Plans
             Intent.ACTION_SENDTO, Intent.ACTION_VIEW, Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                 val data = intent.data?.takeIf { it.scheme in SMS_SCHEMES }
@@ -183,12 +187,15 @@ class MainActivity : ComponentActivity() {
         const val ACTION_VIEW_THREAD = "app.transmit.VIEW_THREAD"
         const val ACTION_OPEN_PLANS = "app.transmit.OPEN_PLANS"
         const val EXTRA_THREAD = "thread_id"
+        private const val EXTRA_POSTED_UNDER = "posted_under"
         private val SMS_SCHEMES = setOf("sms", "smsto", "mms", "mmsto")
 
-        fun threadIntent(context: Context, threadId: Long): Intent =
+        /** Opens [threadId]. [postedUnder]: from a notification, the transport it was posted under ([app.transmit.notify.PostedUnder]). */
+        fun threadIntent(context: Context, threadId: Long, postedUnder: TransportMode? = null): Intent =
             Intent(context, MainActivity::class.java)
                 .setAction(ACTION_VIEW_THREAD)
                 .putExtra(EXTRA_THREAD, threadId)
+                .apply { postedUnder?.let { putExtra(EXTRA_POSTED_UNDER, it.name) } }
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
         fun plansIntent(context: Context): Intent =

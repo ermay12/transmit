@@ -23,6 +23,11 @@ class LiveWorkspace(modes: StateFlow<AppMode>, private val rcs: Workspace, makeS
 
     val current: Workspace get() = workspace.value
 
+    /** Whose conversations [current] is: what a notification about one of them was posted under. */
+    val transport: TransportMode get() = transportOf(current)
+
+    fun transportOf(w: Workspace): TransportMode = if (w === rcs) TransportMode.RCS else TransportMode.SMS
+
     /** [mode]'s workspace, for a screen that routes on the mode and must show the same one in the same frame. */
     fun forMode(mode: AppMode): Workspace = when (ModeRules.transport(mode)) {
         TransportMode.SMS -> sms

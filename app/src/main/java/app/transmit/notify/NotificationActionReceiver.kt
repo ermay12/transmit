@@ -27,6 +27,12 @@ class NotificationActionReceiver : BroadcastReceiver() {
             // The clipboard write happens right away, on the main thread; marking read can follow.
             SmartActions.copyCode(context, intent.getStringExtra(EXTRA_CODE) ?: return)
         }
+        // Posted under the transport just left: the thread is another transport's, so nothing is sent or marked read.
+        if (container.notifier.isStale(intent.getStringExtra(EXTRA_TRANSPORT))) {
+            Log.i("NotificationAction", "Action from the other transport's notification ignored")
+            container.notifier.cancel(threadId)
+            return
+        }
         val reply = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY)?.toString()
         val pending = goAsync()
         // The transport in use now: the notification is about one of its conversations.
@@ -71,5 +77,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val EXTRA_THREAD = "thread_id"
         const val KEY_REPLY = "reply"
         const val EXTRA_CODE = "code"
+        /** The transport the notification was posted under ([PostedUnder]). */
+        const val EXTRA_TRANSPORT = "transport"
     }
 }
