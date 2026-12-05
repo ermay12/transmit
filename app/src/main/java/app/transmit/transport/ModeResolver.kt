@@ -31,7 +31,8 @@ class PrefsModeStore(context: Context) : ModeStore {
 
 /** Whether Transmit is the default SMS app now. The user can change it in Settings, or Google Messages can ask. */
 object SmsRole {
-    fun held(context: Context): Boolean = runCatching {
+    /** Android's answer, unless a debug build fakes it ([ModeBuild]; always Android's in release builds). */
+    fun held(context: Context): Boolean = ModeBuild.roleOverride(context) ?: runCatching {
         val roles = context.getSystemService(RoleManager::class.java) ?: return false
         roles.isRoleAvailable(RoleManager.ROLE_SMS) && roles.isRoleHeld(RoleManager.ROLE_SMS)
     }.getOrDefault(false)

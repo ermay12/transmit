@@ -31,7 +31,12 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import app.transmit.analytics.Analytics
 import app.transmit.data.ModelSlot
+import app.transmit.transport.Root
+import app.transmit.transport.Roots
+import app.transmit.ui.modes.ConnectGoogleMessagesScreen
+import app.transmit.ui.modes.TurnOnRcsScreen
 import app.transmit.demo.DemoViewModel
 import app.transmit.gm.BridgeService
 import app.transmit.messaging.OutgoingAttachment
@@ -128,7 +133,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // The same checks whichever way the app came back: the launcher, Recents, a notification, Google Play, or
         // Settings, where the default SMS app may have changed.
-        app.container.modes.refresh()
+        val mode = app.container.modes.refresh()
+        app.container.modeAnalytics.resumed(mode)
         app.container.checkAccess()
     }
 
@@ -217,7 +223,17 @@ private object Routes {
     /** The reviewer demo's inbox and chats, entered from onboarding. Leaving the inbox ends the demo. */
     const val DEMO = "demo"
     const val DEMO_CHAT = "demo/chat/{threadId}"
+    /** SMS mode without the role: pair with Google Messages, or take the role back. A root, like the inbox. */
+    const val CONNECT = "connect"
+    /** SMS mode's way to RCS, from the inbox's banner or Settings ([from]: "inbox" or "settings", for analytics). */
+    const val TURN_ON_RCS = "rcs?from={from}"
+    fun turnOnRcs(from: String) = "rcs?from=$from"
     fun chat(id: Long) = "chat/$id"
+    fun root(root: Root) = when (root) {
+        Root.ONBOARDING -> ONBOARDING
+        Root.INBOX -> HOME
+        Root.CONNECT_GOOGLE_MESSAGES -> CONNECT
+    }
     fun pair(signIn: Boolean = false) = if (signIn) "pair?signIn=true" else "pair"
     fun demoChat(id: Long) = "demo/chat/$id"
     fun newChat(group: Boolean = false) = if (group) "new?group=true" else "new"
@@ -232,20 +248,33 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
         return
     }
-    // The new first run routes by the mode instead (c.modes.state: ONBOARDING, CONNECT_GOOGLE_MESSAGES).
-    val start = remember { if (loaded.onboarded) Routes.HOME else Routes.ONBOARDING }
+    // SMS or RCS mode, Connect Google Messages, or nothing set up: re-decided on every resume, so it follows the SMS
+    // role and the pairing however long the user was away.
+    val mode by c.modes.state.collectAsStateWithLifecycle()
+    // Onboarding, the inbox, or Connect Google Messages (Roots has the rules).
+    val root = Roots.of(mode, loaded.onboarded)
+    val start = remember { Routes.root(root) }
     val nav = rememberNavController()
-    // The user's own messages, through the transport in use.
-    val live by c.live.workspace.collectAsStateWithLifecycle()
-    // The transport changed under the open screens (SMS mode started or ended): their view models hold the other
-    // transport's workspace and conversations, so the app starts again from the inbox. Onboarding (and the demo, which
-    // is entered from it) looks after itself.
+    // The user's own messages, through the transport the mode picks: in the same frame as the root, so a screen that
+    // opens for a new mode never gets the old mode's workspace.
+    val live = c.live.forMode(mode)
+    // Saved, so a root that changed while Android had ended the process is still seen as a change.
+    var shownRoot by rememberSaveable { mutableStateOf(root) }
     var shownLive by remember { mutableStateOf(live) }
-    LaunchedEffect(live) {
-        if (live === shownLive) return@LaunchedEffect
+    LaunchedEffect(root, live) {
+        val rootChanged = root != shownRoot
+        val liveChanged = live !== shownLive
+        shownRoot = root
         shownLive = live
-        val pastOnboarding = runCatching { nav.getBackStackEntry(Routes.HOME) }.isSuccess
-        if (pastOnboarding) nav.navigate(Routes.HOME) { popUpTo(nav.graph.id) { inclusive = true } }
+        when {
+            // The mode moved the app elsewhere (the role granted or given away, Google Messages paired): start again there.
+            rootChanged -> nav.navigate(Routes.root(root)) { popUpTo(nav.graph.id) { inclusive = true } }
+            // The transport changed under the open screens (SMS mode started or ended): their view models hold the
+            // other transport's workspace and conversations, so the app starts again from the inbox. Onboarding (and
+            // the demo, which is entered from it) looks after itself.
+            liveChanged && runCatching { nav.getBackStackEntry(Routes.HOME) }.isSuccess ->
+                nav.navigate(Routes.HOME) { popUpTo(nav.graph.id) { inclusive = true } }
+        }
     }
     var pendingShare by rememberSaveable(stateSaver = PendingShareSaver) { mutableStateOf<PendingShare?>(null) }
 
@@ -297,11 +326,12 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
         initial?.let { handle(it) }
         requests.collect { handle(it) }
     }
-    // A trial or subscription that ends while the app is open brings up the plans straight away.
+    // A trial or subscription that ends while the app is open brings up the plans straight away, in RCS mode. In SMS
+    // mode Transmit is the phone's texting app, so nothing gets in the way of texting: the inbox's banner offers them.
     val ended by c.access.pendingEnd.collectAsStateWithLifecycle()
     LaunchedEffect(ended) {
         if (ended != null) {
-            nav.navigate(Routes.PLANS) { launchSingleTop = true }
+            if (Roots.plansOpenOnEnd(c.modes.state.value)) nav.navigate(Routes.PLANS) { launchSingleTop = true }
             c.access.acknowledgeEnd()
         }
     }
@@ -313,10 +343,13 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
                 viewModel { SettingsViewModel(c) }, onPair = { nav.navigate(Routes.pair(signIn = true)) }, onPlans = openPlans,
                 onDemo = { nav.navigate(Routes.DEMO) { launchSingleTop = true } },
             ) {
+                // Onboarded from here on: the root this leads to, so it isn't navigated to twice.
+                shownRoot = Root.INBOX
                 nav.navigate(Routes.HOME) { popUpTo(Routes.ONBOARDING) { inclusive = true } }
             }
         }
         composable(Routes.HOME) {
+            val turnOnRcs = { Analytics.rcsBannerTapped(); nav.navigate(Routes.turnOnRcs("inbox")) }
             HomeScreen(
                 vm = viewModel { HomeViewModel(live) },
                 onOpen = { nav.navigate(Routes.chat(it)) },
@@ -326,7 +359,14 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
                 onPair = { nav.navigate(Routes.pair()) },
                 onPlans = openPlans,
                 onOwnKey = { nav.navigate(Routes.settings(ownKey = true)) },
+                onTurnOnRcs = turnOnRcs.takeIf { Roots.rcsBanner(mode) },
             )
+        }
+        composable(Routes.CONNECT) {
+            ConnectGoogleMessagesScreen(onConnect = { nav.navigate(Routes.pair(signIn = true)) })
+        }
+        composable(Routes.TURN_ON_RCS, arguments = listOf(navArgument("from") { type = NavType.StringType; defaultValue = "inbox" })) { entry ->
+            TurnOnRcsScreen(from = entry.arguments?.getString("from") ?: "inbox", onBack = { if (!nav.popBackStack()) onExit() })
         }
         composable(Routes.DEMO) {
             // Holds the demo while its inbox is on the back stack; leaving the inbox discards it.
@@ -359,9 +399,11 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
                 c.bridge,
                 onDone = {
                     BridgeService.start(context)
-                    nav.popBackStack()
+                    // Pairing from Connect Google Messages changes the mode, which may already have taken the app to
+                    // the inbox: pop only this screen, never the one that replaced it.
+                    if (nav.currentBackStackEntry?.id == entry.id) nav.popBackStack()
                 },
-                onBack = { nav.popBackStack() },
+                onBack = { if (nav.currentBackStackEntry?.id == entry.id) nav.popBackStack() },
                 signInFirst = entry.arguments?.getBoolean("signIn") == true,
             )
         }
@@ -426,6 +468,7 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
                 onPair = { nav.navigate(Routes.pair()) },
                 onPlans = openPlans,
                 openOwnKey = entry.arguments?.getBoolean("ownKey") == true,
+                onTurnOnRcs = { nav.navigate(Routes.turnOnRcs("settings")) },
             )
         }
         composable(Routes.PLANS) {

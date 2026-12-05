@@ -123,6 +123,7 @@ import app.transmit.ui.components.ReceiptIcon
 import app.transmit.ui.components.Times
 import app.transmit.messaging.LinkState
 import app.transmit.ui.pairing.LinkBanner
+import app.transmit.ui.modes.RcsBanner
 import app.transmit.ui.DoubleAlertsSheet
 import app.transmit.ui.GoogleMessagesAlerts
 import app.transmit.ui.rememberOpenGoogleMessagesAlerts
@@ -152,6 +153,8 @@ fun HomeScreen(
     onOwnKey: () -> Unit,
     /** Set in the reviewer demo: the inbox is labelled Demo, and this leaves it. */
     onExitDemo: (() -> Unit)? = null,
+    /** Set in SMS mode: the banner at the top that RCS texts are missed, which opens Turn on RCS. */
+    onTurnOnRcs: (() -> Unit)? = null,
 ) {
     val demo = onExitDemo != null
     val items by vm.filtered.collectAsStateWithLifecycle()
@@ -321,6 +324,8 @@ fun HomeScreen(
                             StatusBanner(Icons.Default.Science, stringResource(R.string.demo_banner_title), stringResource(R.string.demo_banner_body))
                         }
                     } else {
+                        // SMS mode's in place of the link's (an SMS link has nothing to say while the mode lasts).
+                        if (onTurnOnRcs != null) item("rcs-banner") { RcsBanner(onTurnOnRcs) }
                         item("bridge-banner") { LinkBanner(link, onPair = onPair, onUseHere = vm::useHere) }
                     }
                     // Until paired there's nothing to be alerted to; pairing comes first.

@@ -49,6 +49,59 @@ class AnalyticsTest {
         assertFalse(Analytics.isTester)
     }
 
+    /** SMS mode's events: fixed names (Google Ads imports `paired`) and fixed-word parameters only. */
+    @Test
+    fun smsModeEvents() {
+        val events = mutableListOf<Pair<String, Map<String, String>>>()
+        val properties = mutableListOf<Pair<String, String?>>()
+        Analytics.sink = object : Analytics.Sink {
+            override fun event(name: String, params: Map<String, String>) {
+                events += name to params
+            }
+
+            override fun property(name: String, value: String?) {
+                properties += name to value
+            }
+        }
+        try {
+            Analytics.paired("google", mode = "rcs")
+            Analytics.paired("sms_role", mode = "sms")
+            Analytics.smsRoleRequested("onboarding", via = "dialog")
+            Analytics.smsRoleRequested("onboarding", via = "settings")
+            Analytics.smsRoleGranted("onboarding")
+            Analytics.smsRoleDenied("connect")
+            Analytics.smsRoleLost()
+            Analytics.rcsBannerTapped()
+            Analytics.rcsSetupOpenedMessages("inbox", opened = "messages")
+            Analytics.rcsSetupReturned(switched = true)
+        } finally {
+            Analytics.sink = null
+        }
+        assertEquals(
+            listOf(
+                "paired" to mapOf("method" to "google", "mode" to "rcs"),
+                "paired" to mapOf("method" to "sms_role", "mode" to "sms"),
+                "sms_role_requested" to mapOf("from" to "onboarding", "via" to "dialog"),
+                "sms_role_requested" to mapOf("from" to "onboarding", "via" to "settings"),
+                "sms_role_granted" to mapOf("from" to "onboarding"),
+                "sms_role_denied" to mapOf("from" to "connect"),
+                "sms_role_lost" to emptyMap(),
+                "rcs_banner_tapped" to emptyMap(),
+                "rcs_setup_opened_messages" to mapOf("from" to "inbox", "opened" to "messages"),
+                "rcs_setup_returned" to mapOf("switched" to "yes"),
+            ),
+            events,
+        )
+        // Pairing sets the mode user property first, so the conversion carries it.
+        assertEquals(listOf("mode" to "rcs", "mode" to "sms"), properties)
+        // Names Firebase accepts: at most 40 characters, letters, digits and underscores, no reserved prefix.
+        for ((name, params) in events) {
+            assertTrue(name, Regex("[a-z][a-z0-9_]{0,39}").matches(name))
+            assertFalse(name, name.startsWith("google_") || name.startsWith("firebase_") || name.startsWith("ga_"))
+            params.keys.forEach { assertTrue(it, Regex("[a-z][a-z0-9_]{0,39}").matches(it)) }
+        }
+    }
+
     @Test
     fun milestonesCountAsDoneBeforeStart() {
         // So nothing sets up a watch for a milestone that can't be sent.

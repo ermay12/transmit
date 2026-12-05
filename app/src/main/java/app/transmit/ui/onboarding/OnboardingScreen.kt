@@ -66,6 +66,8 @@ import app.transmit.access.AiAccess
 import app.transmit.analytics.Analytics
 import app.transmit.data.AppSettings
 import app.transmit.gm.BridgeState
+import app.transmit.transport.AppMode
+import app.transmit.ui.modes.rememberSmsRoleRequest
 import app.transmit.ui.access.GetOnPlay
 import app.transmit.ui.access.PrivacyNote
 import app.transmit.ui.access.managedAiDisclosure
@@ -77,40 +79,58 @@ import app.transmit.ui.settings.OwnKeyDialog
 import app.transmit.ui.settings.SettingsViewModel
 
 /**
- * Two steps: what you're practicing, then pairing with Google Messages. Once paired, the free week starts on its own
- * and Home opens. Only if no AI can start (the free week fails, or this copy isn't from Play) does a third step offer
- * the other ways to turn translation on. Contacts and notifications are asked for later, where they're needed: New chat
- * and Home's banner. The step is saveable, so it survives the trip to the pairing screen, the demo and rotation.
- * Long-pressing step 2's heading opens the demo ([onDemo]), for Play reviewers, who can't pair.
+ * Two steps: what you're practicing, then "Make Transmit your texting app" (Android's default-SMS-app dialog). Once
+ * Transmit holds the role, the free week starts on its own and the inbox opens. "Use RCS with Google Messages instead"
+ * swaps step 2 for pairing, which ends the same way. Only if no AI can start (the free week fails, or this copy isn't
+ * from Play) does a third step offer the other ways to turn translation on. The role brings contacts and notifications
+ * with it; in RCS mode they're asked for later, where they're needed (New chat and Home's banner). The step is
+ * saveable, so it survives the trips to Android's dialog, Settings, the pairing screen and the demo, and rotation; an
+ * install that already holds the role opens at step 2 and carries on ([OnboardingSteps.first]). Long-pressing step 2's
+ * heading opens the demo ([onDemo]), for Play reviewers.
  */
 @Composable
 fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> Unit, onDemo: () -> Unit, onDone: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val trial by vm.trial.state.collectAsStateWithLifecycle()
     val access by vm.access.collectAsStateWithLifecycle()
-    var step by rememberSaveable { mutableIntStateOf(0) }
+    val mode by vm.mode.collectAsStateWithLifecycle()
+    var step by rememberSaveable { mutableIntStateOf(OnboardingSteps.first(vm.mode.value)) }
     // Set when the user leaves for the pairing screen, so coming back paired moves on.
     var pairingStarted by rememberSaveable { mutableStateOf(false) }
+    // Set when the user asks for the role, so it moves on once Transmit holds it, however it comes back: Android's
+    // dialog, Settings' Default apps, or a later open of the app.
+    var roleRequested by rememberSaveable { mutableStateOf(OnboardingSteps.resumesSetUp(vm.mode.value)) }
     // The free week is being started after pairing: its answer either finishes onboarding or opens step 3.
     var settingUp by rememberSaveable { mutableStateOf(false) }
+    val requestRole = rememberSmsRoleRequest(from = "onboarding")
     val s = settings ?: return
     /** [ai]: how translation was set up, for [Analytics.onboardingFinished]. */
     fun finish(ai: String) {
         Analytics.onboardingFinished(ai)
+        // SMS mode's "paired": the user's own texts are in Transmit. Pairing counts itself in RCS mode.
+        if (vm.mode.value == AppMode.SMS) Analytics.paired("sms_role", mode = "sms")
         vm.setOnboarded()
         onDone()
     }
-    /** Paired: AI the app already has, or the free week, or step 3 when neither can be. */
+    /** Paired, or the role granted: AI the app already has, or the free week, or step 3 when neither can be. */
     fun setUp() {
         val a = vm.access.value
         when {
             a?.isManaged == true -> finish(if (a is AiAccess.Trial) "trial" else "plan")
             a == AiAccess.Byok -> finish("own_key")
-            !vm.canBuy -> step = 2
+            !vm.canBuy -> step = OnboardingSteps.TRANSLATION
             else -> {
                 settingUp = true
                 vm.trial.start()
             }
+        }
+    }
+    // Transmit holds the role it asked for: on to the inbox. Nothing is asked in between; the role grants contacts
+    // and notifications.
+    LaunchedEffect(mode, roleRequested, step) {
+        if (step == OnboardingSteps.TEXTING_APP && roleRequested && mode == AppMode.SMS && !settingUp) {
+            roleRequested = false
+            setUp()
         }
     }
     // Restored after Android ended the process mid-request: nothing is starting the free week now, so Continue returns.
@@ -127,25 +147,26 @@ fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> U
             }
             trial is TrialUi.Failed -> {
                 settingUp = false
-                step = 2
+                step = OnboardingSteps.TRANSLATION
             }
         }
     }
-    BackHandler(enabled = step > 0 && !settingUp) { step-- }
-    // Step 3 only exists when the free week couldn't start, so the dots count it only then.
-    val steps = if (step == 2) 3 else 2
+    val back = { step = OnboardingSteps.back(step, vm.mode.value) }
+    BackHandler(enabled = step > OnboardingSteps.LANGUAGES && !settingUp, onBack = back)
+    val dot = OnboardingSteps.dot(step)
+    val busy = settingUp || trial == TrialUi.Starting
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
         Box(Modifier.fillMaxWidth().height(48.dp)) {
-            if (step > 0 && !settingUp) {
-                IconButton(onClick = { step-- }, modifier = Modifier.align(Alignment.CenterStart)) {
+            if (step > OnboardingSteps.LANGUAGES && !settingUp) {
+                IconButton(onClick = back, modifier = Modifier.align(Alignment.CenterStart)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                 }
             }
             Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.Center) {
-                repeat(steps) { i ->
+                repeat(OnboardingSteps.dots(step)) { i ->
                     Box(
-                        Modifier.padding(4.dp).size(if (i == step) 24.dp else 8.dp, 8.dp).clip(CircleShape)
-                            .background(if (i <= step) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                        Modifier.padding(4.dp).size(if (i == dot) 24.dp else 8.dp, 8.dp).clip(CircleShape)
+                            .background(if (i <= dot) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
                     )
                 }
             }
@@ -156,12 +177,25 @@ fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> U
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
-                    verticalArrangement = if (st == 1) Arrangement.Center else Arrangement.Top,
+                    verticalArrangement = if (OnboardingSteps.dot(st) == 1) Arrangement.Center else Arrangement.Top,
                 ) {
                     when (st) {
-                        0 -> PracticeStep(vm, s)
-                        1 -> PairStep(
-                            vm, pairingStarted, busy = settingUp || trial == TrialUi.Starting,
+                        OnboardingSteps.LANGUAGES -> PracticeStep(vm, s)
+                        OnboardingSteps.TEXTING_APP -> TextingAppStep(
+                            vm, s, busy,
+                            onContinue = {
+                                // Back here from step 3 with the role held: no need to ask again.
+                                if (vm.mode.value == AppMode.SMS) setUp()
+                                else {
+                                    roleRequested = true
+                                    requestRole()
+                                }
+                            },
+                            onRcs = { step = OnboardingSteps.PAIR },
+                            onDemo = onDemo,
+                        )
+                        OnboardingSteps.PAIR -> PairStep(
+                            vm, pairingStarted, busy = busy,
                             onPair = { pairingStarted = true; onPair() },
                             onSetUp = { pairingStarted = false; setUp() },
                             onDemo = onDemo,
@@ -171,15 +205,15 @@ fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> U
                 }
             }
         }
-        if (step == 0) {
-            Button(onClick = { Analytics.languagesChosen(s.targetLang, s.nativeLang, s.level.name.lowercase()); step = 1 }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.onboarding_continue)) }
+        if (step == OnboardingSteps.LANGUAGES) {
+            Button(onClick = { Analytics.languagesChosen(s.targetLang, s.nativeLang, s.level.name.lowercase()); step = OnboardingSteps.TEXTING_APP }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.onboarding_continue)) }
         }
     }
 }
 
 /** [onLongPress] is the demo's hidden way in, on step 2's heading. */
 @Composable
-private fun Title(text: String, sub: String? = null, onLongPress: (() -> Unit)? = null) {
+internal fun Title(text: String, sub: String? = null, onLongPress: (() -> Unit)? = null) {
     val haptics = LocalHapticFeedback.current
     val label = stringResource(R.string.demo_open)
     Text(
@@ -236,9 +270,51 @@ private fun LanguageCard(label: String, flag: String, name: String, prominent: B
 }
 
 /**
- * Pairing, which Transmit can't work without, so there's no skipping it. Connect goes straight to Google's sign-in.
- * Back from pairing it moves on by itself ([onSetUp]); Continue is for coming back to a step that's already paired.
- * [busy] while the free week starts.
+ * Shows the one-line AI note ("Your texts are translated by AI · Privacy policy") under Continue on "Make Transmit
+ * your texting app". Off until the owner decides (docs/product/sms-mode.md, Play compliance drafts).
+ */
+private const val SHOW_AI_NOTE = false
+
+/**
+ * "Make Transmit your texting app": Continue asks Android to make Transmit the default SMS app ([onContinue]); once it
+ * is, the screen moves on by itself. The other way is pairing with Google Messages ([onRcs]). [busy] while the free
+ * week starts. Play Integrity warms up here, so the free week starts quickly once the role is granted.
+ */
+@Composable
+private fun ColumnScope.TextingAppStep(
+    vm: SettingsViewModel,
+    s: AppSettings,
+    busy: Boolean,
+    onContinue: () -> Unit,
+    onRcs: () -> Unit,
+    onDemo: () -> Unit,
+) {
+    LaunchedEffect(Unit) { if (vm.canBuy) vm.warmTrial() }
+    Title(stringResource(R.string.onboarding_sms_title), stringResource(R.string.onboarding_sms_body, s.target.name), onLongPress = onDemo)
+    Spacer(Modifier.height(4.dp))
+    if (busy) {
+        Row(Modifier.align(Alignment.CenterHorizontally).height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(12.dp))
+            Text(stringResource(R.string.onboarding_setting_up), style = MaterialTheme.typography.bodyLarge)
+        }
+        return
+    }
+    Button(onClick = onContinue, modifier = Modifier.fillMaxWidth().height(64.dp), shape = RoundedCornerShape(20.dp)) {
+        Text(stringResource(R.string.onboarding_continue), style = MaterialTheme.typography.titleMedium)
+    }
+    // The AI note's place: one line under Continue, the privacy policy linked at its end.
+    if (SHOW_AI_NOTE) PrivacyNote(stringResource(R.string.onboarding_ai_note), Modifier.fillMaxWidth().padding(top = 12.dp))
+    Spacer(Modifier.height(8.dp))
+    TextButton(onClick = onRcs, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+        Text(stringResource(R.string.onboarding_sms_rcs_instead))
+    }
+}
+
+/**
+ * Pairing, the other way through step 2 ("Use RCS with Google Messages instead"); Back returns to the texting-app
+ * step. Connect goes straight to Google's sign-in. Back from pairing it moves on by itself ([onSetUp]); Continue is for
+ * coming back to a step that's already paired. [busy] while the free week starts.
  */
 @Composable
 private fun ColumnScope.PairStep(
@@ -337,7 +413,7 @@ private fun ColumnScope.TranslationStep(vm: SettingsViewModel, onPlans: () -> Un
 
 /** A numbered step, laid out like [Benefit]. */
 @Composable
-private fun Instruction(number: Int, text: String) {
+internal fun Instruction(number: Int, text: String) {
     Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
             Text("$number", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)

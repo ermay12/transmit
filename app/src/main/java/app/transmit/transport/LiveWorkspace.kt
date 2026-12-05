@@ -23,7 +23,8 @@ class LiveWorkspace(modes: StateFlow<AppMode>, private val rcs: Workspace, makeS
 
     val current: Workspace get() = workspace.value
 
-    private fun forMode(mode: AppMode): Workspace = when (ModeRules.transport(mode)) {
+    /** [mode]'s workspace, for a screen that routes on the mode and must show the same one in the same frame. */
+    fun forMode(mode: AppMode): Workspace = when (ModeRules.transport(mode)) {
         TransportMode.SMS -> sms
         TransportMode.RCS, TransportMode.NONE -> rcs
     }

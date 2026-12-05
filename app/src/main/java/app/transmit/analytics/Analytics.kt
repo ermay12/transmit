@@ -66,10 +66,24 @@ object Analytics {
     }
 
     private fun setTesterProperty(on: Boolean) {
-        val fa = firebase ?: return
         // Null removes the property, so everyone else simply has none.
-        runCatching { fa.setUserProperty(TESTER, if (on) "yes" else null) }.onFailure { Log.w(TAG, "setUserProperty failed", it) }
+        setProperty(TESTER, if (on) "yes" else null)
     }
+
+    private fun setProperty(name: String, value: String?) {
+        sink?.property(name, value)
+        val fa = firebase ?: return
+        runCatching { fa.setUserProperty(name, value) }.onFailure { Log.w(TAG, "setUserProperty failed", it) }
+    }
+
+    /** What would be sent, for unit tests, which have no Firebase. Never set in the app. */
+    internal interface Sink {
+        fun event(name: String, params: Map<String, String>)
+        fun property(name: String, value: String?)
+    }
+
+    @Volatile
+    internal var sink: Sink? = null
 
     /**
      * Onboarding: the languages step is done, with what was picked, to see which languages are in demand. [practice] and
@@ -91,8 +105,54 @@ object Analytics {
     /** Google-account pairing reached the emoji to confirm in Google Messages. */
     fun pairingEmojiShown() = log("pairing_emoji_shown")
 
-    /** Linked to Google Messages. [method]: "google" (versions with QR pairing also sent "qr"). */
-    fun paired(method: String) = log("paired", "method" to method)
+    /**
+     * The user's messages are connected: the Google Ads conversion for a working setup. [mode]: "rcs" when linked to
+     * Google Messages ([method] "google"; versions with QR pairing also sent "qr"; versions before 1.1.0 sent no mode),
+     * or "sms" when a new user who made Transmit their texting app reaches the inbox ([method] "sms_role").
+     */
+    fun paired(method: String, mode: String) {
+        // So this event, and every one after it, carries the mode as a user property too.
+        setMode(mode)
+        log("paired", "method" to method, "mode" to mode)
+    }
+
+    /**
+     * User property `mode`: "sms" (Transmit is the texting app), "rcs" (Google Messages for Web), "connect" (was in SMS
+     * mode, and the role went elsewhere: Connect Google Messages shows) or "none" (not set up yet). Set whenever the
+     * mode changes ([app.transmit.transport.ModeAnalytics]).
+     */
+    fun setMode(mode: String) = setProperty(MODE, mode)
+
+    /**
+     * "Make Transmit your texting app": Android's default-SMS-app dialog was asked for. [from]: "onboarding" or
+     * "connect" (Keep using SMS in Transmit, on Connect Google Messages). [via]: "dialog", or "settings" when Android
+     * no longer shows the dialog (after repeated denials) and Default apps opens instead.
+     */
+    fun smsRoleRequested(from: String, via: String) = log("sms_role_requested", "from" to from, "via" to via)
+
+    /** Transmit became the default SMS app after [smsRoleRequested] from [from]. */
+    fun smsRoleGranted(from: String) = log("sms_role_granted", "from" to from)
+
+    /** The user came back from [smsRoleRequested] without making Transmit the default SMS app. */
+    fun smsRoleDenied(from: String) = log("sms_role_denied", "from" to from)
+
+    /** Transmit was the default SMS app and isn't any more: usually Google Messages was made the default. */
+    fun smsRoleLost() = log("sms_role_lost")
+
+    /** "You will miss RCS texts until you enable them", the SMS-mode inbox's banner, was tapped. */
+    fun rcsBannerTapped() = log("rcs_banner_tapped")
+
+    /**
+     * "Open Messages" on Turn on RCS. [from]: "inbox" (the banner) or "settings". [opened]: "messages" (Google
+     * Messages), or "play" (its Play listing, when it isn't installed).
+     */
+    fun rcsSetupOpenedMessages(from: String, opened: String) = log("rcs_setup_opened_messages", "from" to from, "opened" to opened)
+
+    /**
+     * Back in Transmit after [rcsSetupOpenedMessages], however long after. [switched]: another app (Google Messages,
+     * usually) became the default SMS app meanwhile, so Connect Google Messages shows.
+     */
+    fun rcsSetupReturned(switched: Boolean) = log("rcs_setup_returned", "switched" to if (switched) "yes" else "no")
 
     /**
      * Google-account pairing stopped with an error the pairing screen shows. [reason]: a fixed word from
@@ -142,6 +202,7 @@ object Analytics {
     fun trialFailed(reason: String) = log("trial_failed", "reason" to reason.lowercase())
 
     private fun log(event: String, vararg params: Pair<String, String>) {
+        sink?.event(event, params.toMap())
         val fa = firebase ?: return
         val bundle = Bundle().apply { params.forEach { (k, v) -> putString(k, v.take(MAX_VALUE)) } }
         runCatching { fa.logEvent(event, bundle) }.onFailure { Log.w(TAG, "logEvent $event failed", it) }
@@ -152,6 +213,7 @@ object Analytics {
 
     private const val PREFS = "analytics"
     private const val TESTER = "tester"
+    private const val MODE = "mode"
     private const val DONE = "done_"
     const val FIRST_CHAT_OPENED = "first_chat_opened"
     const val FIRST_TRANSLATION_SEEN = "first_translation_seen"
