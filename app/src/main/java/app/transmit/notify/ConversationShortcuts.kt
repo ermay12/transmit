@@ -12,7 +12,7 @@ import app.transmit.MainActivity
 import app.transmit.data.ContactsRepository
 import app.transmit.data.chatTitle
 import app.transmit.data.db.TransmitDao
-import app.transmit.messaging.MessagingRepository
+import app.transmit.gm.GmInbox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
@@ -30,7 +30,7 @@ import kotlinx.coroutines.sync.withLock
  */
 class ConversationShortcuts(
     private val context: Context,
-    private val repo: MessagingRepository,
+    private val repo: GmInbox,
     private val contacts: ContactsRepository,
     private val dao: TransmitDao,
 ) {

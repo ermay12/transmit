@@ -49,8 +49,8 @@ import app.transmit.notify.Notifier
 import app.transmit.smart.SmartLinks
 import app.transmit.gm.BridgeService
 import app.transmit.gm.GmBridge
-import app.transmit.messaging.MessagingRepository
-import app.transmit.messaging.Sender
+import app.transmit.gm.GmInbox
+import app.transmit.gm.GmSender
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -96,8 +96,8 @@ class AppContainer(val context: Context) {
             }
         },
     )
-    val messaging: MessagingRepository = MessagingRepository(context, db, bridge)
-    val sender: Sender = Sender(context, db.gmDao(), dao, bridge, scope) { threadId -> notifier.notifySendFailed(threadId) }
+    val messaging: GmInbox = GmInbox(context, db, bridge)
+    val sender: GmSender = GmSender(context, db.gmDao(), dao, bridge, scope) { threadId -> notifier.notifySendFailed(threadId) }
 
     private val accessServices = AccessBuild.services(context, secrets, scope)
     /** Where AI comes from: trial, subscription, the user's own key, or none. */

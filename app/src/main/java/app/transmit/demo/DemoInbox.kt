@@ -13,7 +13,7 @@ import app.transmit.messaging.Reaction
 import app.transmit.messaging.Outbox
 import app.transmit.messaging.OutgoingAttachment
 import app.transmit.messaging.Reactions
-import app.transmit.messaging.Sender
+import app.transmit.gm.GmSender
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
@@ -139,7 +139,7 @@ internal class DemoInbox(private val scope: CoroutineScope, now: Long = System.c
         attachments: List<OutgoingAttachment>,
         replyTo: String?,
         prepare: suspend (key: String) -> Unit,
-    ): Sender.Result {
+    ): GmSender.Result {
         val spec = synchronized(lock) { chats[threadId]?.spec } ?: throw IllegalStateException("That sample chat is gone")
         val id = nextId()
         prepare(Message.key(id))
@@ -151,11 +151,11 @@ internal class DemoInbox(private val scope: CoroutineScope, now: Long = System.c
         synchronized(lock) { chats[threadId]?.messages?.add(sent) }
         changed()
         answer(threadId, sent.key)
-        return Sender.Result(threadId, sent.key)
+        return GmSender.Result(threadId, sent.key)
     }
 
     /** Nothing fails in the demo. */
-    override suspend fun retry(message: Message): Sender.Result? = null
+    override suspend fun retry(message: Message): GmSender.Result? = null
 
     override suspend fun react(message: Message, emoji: String) {
         synchronized(lock) {

@@ -1,10 +1,11 @@
 package app.transmit.messaging
 
 import android.net.Uri
+import app.transmit.gm.GmSender
 import kotlinx.coroutines.flow.Flow
 
 /**
- * The conversations the inbox and chats show: the user's own from Google Messages ([MessagingRepository]), or the
+ * The conversations the inbox and chats show: the user's own from Google Messages ([app.transmit.gm.GmInbox]), or the
  * reviewer demo's sample chats, which live only in memory.
  */
 interface Inbox {
@@ -54,10 +55,10 @@ interface Outbox {
         attachments: List<OutgoingAttachment> = emptyList(),
         replyTo: String? = null,
         prepare: suspend (key: String) -> Unit = {},
-    ): Sender.Result
+    ): GmSender.Result
 
     /** Sends a failed message again. */
-    suspend fun retry(message: Message): Sender.Result?
+    suspend fun retry(message: Message): GmSender.Result?
 
     /** Adds, switches or removes this user's reaction. */
     suspend fun react(message: Message, emoji: String)

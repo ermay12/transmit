@@ -1,4 +1,4 @@
-package app.transmit.messaging
+package app.transmit.gm
 
 import android.content.Context
 import android.net.Uri
@@ -7,9 +7,13 @@ import androidx.room.InvalidationTracker
 import app.transmit.data.db.AppDatabase
 import app.transmit.data.db.GmConversationEntity
 import app.transmit.data.db.GmMessageEntity
-import app.transmit.gm.BridgeState
-import app.transmit.gm.GmBridge
-import app.transmit.gm.GmMapping
+import app.transmit.messaging.Attachment
+import app.transmit.messaging.Conversation
+import app.transmit.messaging.DeliveryStatus
+import app.transmit.messaging.Inbox
+import app.transmit.messaging.Message
+import app.transmit.messaging.MessageKind
+import app.transmit.messaging.Reactions
 import app.transmit.notify.ConversationShortcuts
 import app.transmit.gm.proto.MediaContent
 import app.transmit.gm.proto.ReactionData
@@ -29,7 +33,7 @@ import app.transmit.gm.proto.Message as GmMessage
  * Conversations and messages from Google Messages on the phone, read from Transmit's local cache.
  * Reads never wait on the phone: they return what's cached and ask the bridge to fetch more.
  */
-class MessagingRepository(private val context: Context, private val db: AppDatabase, private val bridge: GmBridge) : Inbox {
+class GmInbox(private val context: Context, private val db: AppDatabase, private val bridge: GmBridge) : Inbox {
     private val gmDao = db.gmDao()
 
     /** True once paired; until then there is nothing to read. */

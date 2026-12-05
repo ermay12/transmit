@@ -38,7 +38,7 @@ import app.transmit.data.db.shown
 import app.transmit.data.db.shownWithReading
 import app.transmit.smart.Otp
 import app.transmit.messaging.Message
-import app.transmit.messaging.MessagingRepository
+import app.transmit.gm.GmInbox
 import app.transmit.messaging.NewReaction
 import app.transmit.messaging.PhoneNumbers
 import app.transmit.messaging.Reactions
@@ -52,7 +52,7 @@ import kotlin.math.abs
 
 class Notifier(
     private val context: Context,
-    private val repo: MessagingRepository,
+    private val repo: GmInbox,
     private val contacts: ContactsRepository,
     private val dao: TransmitDao,
     private val settings: SettingsRepository,

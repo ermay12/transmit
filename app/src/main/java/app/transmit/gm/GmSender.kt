@@ -1,14 +1,15 @@
-package app.transmit.messaging
+package app.transmit.gm
 
 import android.content.Context
 import android.provider.OpenableColumns
 import android.util.Log
 import app.transmit.data.db.GmDao
 import app.transmit.data.db.TransmitDao
-import app.transmit.gm.GmBridge
+import app.transmit.messaging.AttachmentTooLargeException
+import app.transmit.messaging.Message
+import app.transmit.messaging.OutgoingAttachment
+import app.transmit.messaging.Outbox
 import app.transmit.notify.ConversationShortcuts
-import app.transmit.gm.GmException
-import app.transmit.gm.GmMapping
 import app.transmit.gm.proto.Conversation
 import app.transmit.gm.proto.ConversationType
 import app.transmit.gm.proto.MediaContent
@@ -38,7 +39,7 @@ import app.transmit.gm.proto.Message as GmMessage
  * Sends through Google Messages on the phone. A sent message shows at once as a placeholder; the
  * phone's copy replaces it when it arrives (matched by tmpID).
  */
-class Sender(
+class GmSender(
     private val context: Context,
     private val gmDao: GmDao,
     private val dao: TransmitDao,
