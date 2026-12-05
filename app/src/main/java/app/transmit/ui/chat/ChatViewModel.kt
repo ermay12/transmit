@@ -36,6 +36,7 @@ import app.transmit.smart.Otp
 import app.transmit.smart.SmartLinks
 import app.transmit.messaging.AttachmentTooLargeException
 import app.transmit.messaging.DeliveryStatus
+import app.transmit.messaging.EmergencyNumbers
 import app.transmit.messaging.Message
 import app.transmit.messaging.OutgoingAttachment
 import app.transmit.messaging.PhoneNumbers
@@ -1086,7 +1087,9 @@ class ChatViewModel(
         val eff = chat.value
         val s = settings.value
         val off = translationOff.value
-        if (st.needsNativeFirst(off) && eff != null && s != null) {
+        // To an emergency number, what's typed goes as it is: nothing waits on the AI or the plan.
+        val emergency = recipients.value.any { EmergencyNumbers.isEmergency(c.context, it) }
+        if (!emergency && st.needsNativeFirst(off) && eff != null && s != null) {
             // Friends get the native-language text, so prepare it first and let the user confirm.
             runAi(Busy.TRANSLATE, { send(true) }) {
                 val r = c.tutor.translate(listOf("1" to st.target.trim()), s.native, contextLines(), threadId, Purpose.TRANSLATE_DRAFT, overrideBudget)
@@ -1101,7 +1104,8 @@ class ChatViewModel(
                 val targetText = st.target.takeIf { it.isNotBlank() && !st.stale && !off }
                 val romanized = targetText?.let { st.reading?.takeIf { r -> r.first == st.target }?.second ?: romanCache[it.trim()] }
                 // Stored before the message appears, so it never shows untranslated first.
-                c.sender.sendToThread(threadId, st.native, st.attachments, replyTo = st.replyTo?.key) { key ->
+                val text = if (emergency && st.native.isBlank()) st.target else st.native
+                c.sender.sendToThread(threadId, text, st.attachments, replyTo = st.replyTo?.key) { key ->
                     if (targetText != null && eff != null) c.translations.storeSelf(key, threadId, eff.target, targetText, romanized)
                 }
                 if (!c.demo) Analytics.firstMessageSent(translated = targetText != null)
