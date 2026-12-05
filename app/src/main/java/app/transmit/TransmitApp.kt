@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
@@ -52,18 +53,26 @@ import app.transmit.messaging.NewReaction
 import app.transmit.messaging.TransportEvents
 import app.transmit.sms.SmsTransport
 import app.transmit.transport.AppMode
+import app.transmit.transport.ChatCarryOver
 import app.transmit.transport.LiveWorkspace
 import app.transmit.transport.ModeResolver
 import app.transmit.transport.PrefsModeStore
 import app.transmit.transport.SmsRole
+import app.transmit.transport.TransportMode
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -71,6 +80,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 private val Context.accessDataStore: DataStore<Preferences> by preferencesDataStore(name = "access")
 
 /** Manual dependency graph; one instance per process. */
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class AppContainer(val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -191,6 +201,8 @@ class AppContainer(val context: Context) {
         return withTimeoutOrNull(2_000) { live.workspace.first { it.transport === sms } } != null
     }
 
+    /** Per-chat settings, drafts and names follow the user between SMS and RCS mode. */
+    private val carryOver = ChatCarryOver(ChatCarryOver.PrefsStore(context), dao)
     /** Recent conversations in the system share sheet and launcher, and behind notifications. */
     val shortcuts = ConversationShortcuts(context, live, contacts, dao)
     val notifier: Notifier = Notifier(context, live, contacts, dao, settings, shortcuts)
@@ -227,6 +239,23 @@ class AppContainer(val context: Context) {
         scope.launch {
             modes.state.first { it == AppMode.SMS }
             sms.start()
+        }
+        // Chats carry over between modes once the new one has its conversations, and their people are noted meanwhile.
+        scope.launch {
+            live.workspace.flatMapLatest { w ->
+                combine(
+                    w.link.synced, dao.allChatSettings(), dao.drafts(),
+                    w.messaging.changes.debounce(2_000).onStart { emit(Unit) },
+                ) { synced, chatSettings, drafts, _ -> Triple(w, synced, (chatSettings.map { it.threadId } + drafts.map { it.threadId }).toSet()) }
+            }.debounce(500).collect { (w, synced, threadIds) ->
+                if (!synced) return@collect
+                val sms = w.transport !== gm
+                val mode = if (sms) TransportMode.SMS else TransportMode.RCS
+                runCatching {
+                    carryOver.arrive(mode, w.transport, previous = if (sms) gm else this@AppContainer.sms, threadIds)
+                    carryOver.record(mode, w.transport, threadIds)
+                }.onFailure { Log.w("AppContainer", "Carrying chats over failed", it) }
+            }
         }
         // Back online after an outage, reconnect now rather than when the retry's wait runs out.
         context.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
