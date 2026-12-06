@@ -322,7 +322,7 @@ The SMS-permissions video (`docs/launch/sms-permissions-declaration.md`, "Demo v
 
 ### Real-phone test, 2026-12-05
 
-On Eric's Pixel (dual SIM) with the `smstest` build, per `sms-phone-test.md`.
+On the owner's Pixel (dual SIM) with the `smstest` build, per `sms-phone-test.md`.
 
 **First session**, before the fixes below:
 - **Passed:** role and permissions; history, including the RCS mirror; SMS in and out in about 3 s; MMS in and out; notifications with inline reply; tapbacks both ways; own number via line1; the dual SIM label; the switch flow.
@@ -358,3 +358,17 @@ On Eric's Pixel (dual SIM) with the `smstest` build, per `sms-phone-test.md`.
   - The two test messages were deleted in Transmit Test.
   - The role went back to Google Messages (verified).
   - Transmit Test was uninstalled and the test image deleted.
+
+### Pre-release review fixes, 2026-12-05
+
+From a review before building 1.1.0 (commits `c780ca9`..`ec5d734`), each with unit tests:
+- **One MMS, once** (`sms/MmsArrivals.kt`, `MmsStore`, `SmsIncoming`). A repeated M-Notification.ind used to download, store and notify a second copy: the downloaded MMS didn't keep its content location and the notice row is deleted. Now the downloaded row keeps `ct_l` (as AOSP's RetrieveTransaction does), the check and insert run one arrival at a time (a `Mutex`), and a download whose MMS is already stored (same `m_id` or `ct_l`) only deletes its notice and acknowledges. Test: `MmsArrivalsTest`.
+- **Stale notifications after the role went** (`notify/PostedUnder.kt`, `Notifier`). Losing the role kills the process, so the in-process `transportChanged()` never ran. Notifier now keeps the transport it posted under (prefs `notifications`/`posted_under`); at process start (`checkTransportAtStart`, in `AppContainer.init`) a different transport clears the conversation and "Message not sent" notifications. Reply, Mark as read, copy code and the tap carry the transport (`EXTRA_TRANSPORT`, `MainActivity.threadIntent(postedUnder)`); from the other transport they're ignored and the notification goes. Test: `PostedUnderTest`.
+- **`paired` once per install** (`Analytics.paired`, a persisted flag). Connect Google Messages after SMS mode, or pairing again from Settings, no longer counts a second conversion. An install that paired or finished onboarding in 1.0.x is marked at start (`pairedBefore`), since it counted then.
+- **Existing paired users skip the texting-app step** (`OnboardingSteps`). A 1.0.9 install that paired but never finished onboarding (the free week failed, or a GitHub APK) is RCS mode and not onboarded, so `Roots` sends it to onboarding. In RCS mode onboarding now opens at pairing and carries on by itself once Google Messages is connected (the free week, or Turn on translation), as 1.0.9 did; Back from pairing goes to the languages, and the texting-app step is never shown (`shown`). So it can't fire `paired` with mode=sms either.
+- **"Choose in Settings"** (`SmsRoleRequest.denied`, string `sms_role_choose_in_settings`, in `copy-review.md`). After any answer without the role, onboarding's texting-app step and Connect Google Messages show a small link to Default apps. The 700 ms "dialog skipped" shortcut stays; on a slow phone a skip can take longer and Continue looked dead.
+- **Own number** (`sms/OwnNumbers.kt`, `SimCards`, `SmsMapping.others`). A number is learned only if it isn't a contact or the one other person of a 1:1 conversation (a BCC or broadcast MMS to a friend goes to the sender's chat and teaches nothing). A SIM's line1 wins; a learned number stands in only for a SIM that reports none, one per SIM, replaced by the next learned. It's dropped once it's a contact, a 1:1 chat's person, or the sender of an SMS or MMS. Earlier test builds' learned set (`learned_own_numbers`) is ignored.
+- **Logs** (older bug): `GmBridge` logged a failed event whole (the message protobuf, with text and numbers); now its class only. From a grep of every `Log` call: `SmsInbox`'s failed query logs the URI's authority only, and Pblite's parse error names the JSON type, not the value.
+- **Share on Android 12/12L** (older bug, lint NewApi): `MainActivity` reads `EXTRA_STREAM` with `IntentCompat`. `lintRelease` has no NewApi errors left (its remaining errors are older MissingPermission and RestrictedApi ones).
+
+**Not checked on a device:** all of the above is unit-tested only. Worth a look on the emulator: a role loss with SMS notifications up, then reopening (they go); a refusal of the role dialog (the link shows and opens Default apps).
