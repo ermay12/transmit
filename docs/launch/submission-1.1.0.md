@@ -4,7 +4,7 @@ Every Play Console change for 1.1.0 (SMS mode), in order. Tick as you go. No sec
 
 **Ready (2026-12-05):**
 
-- Bundle: `~/Downloads/transmit-1.1.0-266.aab` (versionName 1.1.0, versionCode 266, signed with the upload key).
+- Bundle: `~/Downloads/transmit-1.1.0-268.aab` (versionName 1.1.0, versionCode 268, signed with the upload key).
 - Video: `~/Downloads/transmit-1.1.0-sms-declaration.mp4` (55 s). Not `…-old.mp4`.
 - App access text with the key: `~/.config/transmit/app-access-text-1.1.0.txt` (498 of 500 characters).
 - Privacy policy and terms: live since 2026-12-05 (effective that day; Worker version `c3261d5e`). **Their URLs don't change**, so Play Console's privacy policy field stays as it is: `https://transmit.ermay12.workers.dev/privacy` (terms: `/terms`).
@@ -32,7 +32,7 @@ OpenRouter key for reviewers: [REVIEW KEY]
 
 ## 3. Upload the bundle
 
-- [ ] **Production** → Create new release → upload `transmit-1.1.0-266.aab`. Release name: `1.1.0 (266)`.
+- [ ] **Production** → Create new release → upload `transmit-1.1.0-268.aab`. Release name: `1.1.0 (268)`.
 - [ ] Add the same bundle to **Open testing** and **Internal testing** (as with 1.0.9).
 - Play then asks for the SMS declaration (next step) before the release can be sent.
 
@@ -77,7 +77,7 @@ Adds an SMS/MMS only mode. Privacy policy updated.
 ```
 
 - [ ] Your usual rollout percentage. Save, then **Publishing overview → Send changes for review**.
-- [ ] Tag the bundle's commit `play-1.1.0-266` (push only with your OK).
+- [ ] Tag the bundle's commit `play-1.1.0-268` (push only with your OK).
 - During review (Google says it "can take up to several weeks"): don't replace or halt the release, which delays it. An urgent fix meanwhile needs a build without the SMS permissions and 1.0.9's App access text back (`launch-checklist.md` §12, step 14). A rejection email goes to the account owner: fix, then resubmit the form.
 
 ## 6. After approval
