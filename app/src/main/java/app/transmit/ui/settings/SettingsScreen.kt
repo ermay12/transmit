@@ -46,14 +46,19 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -97,9 +102,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -109,10 +116,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.transmit.BuildConfig
@@ -534,6 +544,37 @@ private fun PlanTitle(title: String, subtitle: String?) {
 }
 
 /**
+ * Keeps a dialog that takes text, its buttons included, above the keyboard. By default the system pans a dialog
+ * only far enough to show the focused field, which can leave Save under the keyboard. With this modifier and
+ * `DialogProperties(decorFitsSystemWindows = false)`, the dialog's window gets the insets and spans the screen's
+ * height, and the dialog is centered in the room the system bars and the keyboard leave. It shrinks to fit (its
+ * text scrolls) but not below [minHeight]. With less room than that, as in landscape on a phone, the whole dialog
+ * scrolls. Taps above or below the dialog dismiss it, as taps beside it do; taps on it don't.
+ */
+@Composable
+private fun Modifier.aboveKeyboard(onDismiss: () -> Unit, minHeight: Dp = 280.dp): Modifier {
+    val dismiss by rememberUpdatedState(onDismiss)
+    // The room's height, set by the outer measure just before the inner one reads it, in the same pass.
+    val room = remember { IntArray(1) }
+    return this
+        .fillMaxHeight()
+        .pointerInput(Unit) { detectTapGestures { dismiss() } }
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .layout { measurable, constraints ->
+            room[0] = constraints.maxHeight
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        }
+        .verticalScroll(rememberScrollState())
+        .layout { measurable, constraints ->
+            val dialog = measurable.measure(constraints.copy(minHeight = 0, maxHeight = maxOf(room[0], minHeight.roundToPx())))
+            val height = maxOf(dialog.height, room[0])
+            layout(dialog.width, height) { dialog.place(0, (height - dialog.height) / 2) }
+        }
+        .pointerInput(Unit) { detectTapGestures { } }
+}
+
+/**
  * Pick a provider and paste its key, or use the one already saved for it; then the app runs on the user's own key
  * (BYOK). The trial or subscription, if any, stays for a switch back.
  */
@@ -545,8 +586,11 @@ fun OwnKeyDialog(vm: SettingsViewModel, onDismiss: () -> Unit, onDone: () -> Uni
     val provider = settings?.provider ?: return
     var key by remember(provider) { mutableStateOf("") }
     val saved = savedKey(vm, provider)
+    val saveTyped = { vm.saveKey(provider, key) { vm.useOwnKey(); onDone() } }
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.aboveKeyboard(onDismiss),
+        properties = DialogProperties(decorFitsSystemWindows = false),
         icon = { Icon(Icons.Default.Key, null) },
         title = { Text(stringResource(R.string.access_own_key)) },
         text = {
@@ -569,7 +613,11 @@ fun OwnKeyDialog(vm: SettingsViewModel, onDismiss: () -> Unit, onDone: () -> Uni
                     label = { Text(stringResource(R.string.own_key_label, provider.label)) },
                     placeholder = { Text(saved ?: provider.keyHint) },
                     visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    // Done saves, as Save does, once a key is typed.
+                    keyboardActions = KeyboardActions(onDone = {
+                        if (key.isNotBlank() && check != KeyCheck.Checking) saveTyped() else defaultKeyboardAction(ImeAction.Done)
+                    }),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
@@ -602,7 +650,7 @@ fun OwnKeyDialog(vm: SettingsViewModel, onDismiss: () -> Unit, onDone: () -> Uni
                         vm.useOwnKey()
                         onDone()
                     } else {
-                        vm.saveKey(provider, key) { vm.useOwnKey(); onDone() }
+                        saveTyped()
                     }
                 },
                 enabled = (key.isNotBlank() || useSaved) && check != KeyCheck.Checking,
