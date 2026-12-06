@@ -16,22 +16,22 @@ Draft text for Play Console → Grow users → Store presence → **Main store l
 - **[Subscriptions policy](https://support.google.com/googleplay/android-developer/answer/9900533):** disclose "the frequency of your billing cycle, the automatic renewal terms" and how to cancel. The description says plans renew monthly until cancelled, and that the free week doesn't convert to a paid plan.
 - Prices are left out of the text: they differ by country and Play shows them. The plan allowance estimates ("around 3,000 translations a month") were left out too, while they were unapproved. The developer approved them with the rest of the app copy on 2026-11-19 (`docs/product/copy-review.md`), so they can be added if you want them here.
 
-## Proposed for 1.1.0 (SMS mode)
+## 1.1.0 (SMS mode)
 
-**Proposed, not yet in Play Console.** Play requires the listing to describe the SMS function:
+**Owner's decision (2026-12-05): no listing change for 1.1.0.** The title, short description and full description stay as submitted: the owner considers the current listing ("SMS/RCS text messages") clear enough. The description below is an **unused fallback**: paste it only if Play rejects 1.1.0 for a listing that doesn't describe the SMS function (`sms-permissions-declaration.md`, rejection causes). Why it was drafted: Play asks the listing to describe the SMS function:
 
 - The [SMS policy](https://support.google.com/googleplay/android-developer/answer/9047303) allows SMS permissions only for core functionality, which the description should prominently document and promote.
 - Android's [default handler rules](https://developer.android.com/guide/topics/permissions/default-handlers): "Your app must make its core functionality clear in the Play Store description."
 
-The submitted description says "SMS/RCS text messages", but not that Transmit is a texting app. Change it when you submit 1.1.0, not before: 1.0.x can't be the default SMS app.
+The submitted description says "SMS/RCS text messages", but not that Transmit is a texting app. If the fallback is ever needed, use it only once 1.1.0 is in review or live: 1.0.x can't be the default SMS app.
 
-The minimal changes to the submitted description:
+The fallback's minimal changes to the submitted description:
 
 1. The first line says it's a texting app.
 2. "How it works" starts with making Transmit the default SMS app.
 3. A closing line for RCS users. The text now names Google Messages, so it says Transmit isn't made by Google (Impersonation policy).
 
-880 characters (checked by script):
+Unused fallback, 880 characters (checked by script):
 
 ```text
 Transmit is a texting app that turns your everyday texts into language practice.
@@ -46,16 +46,16 @@ Make Transmit your default SMS app. It sends and receives your SMS and MMS texts
 Prefer RCS? Transmit can work with Google Messages instead, the way Messages for Web does. Transmit isn't made, endorsed or supported by Google.
 ```
 
-No change needed:
+Unchanged either way:
 
 - **Title** ("Transmit: Learn by Texting") and **short description** ("Practice any language while texting your friends"): both already say texting.
 - **Category:** Communication fits a default SMS app even better.
 - **Screenshots:** they show chats from the demo, which look the same in both modes. Caption 2, "Your real texts, SMS and RCS", is still true. No screenshot of the role screen is needed.
 
-**Release notes** for 1.1.0 ("What's new", 500 characters max; 339). Final for the 1.1.0 build (2026-12-05): the proposal plus the Android 12 share fix. Plain words, no mention of AI (owner's rule). Privacy policy section 12 promises to mention the policy change:
+**Release notes** for 1.1.0 ("What's new", en-US, 500 characters max; 50). The owner's exact text (2026-12-05). No mention of AI (owner's rule); the second sentence keeps privacy policy section 12's promise to announce policy changes in the release notes:
 
 ```text
-Transmit can now be your texting app. Make it your default SMS app and your texts show up translated right away, with no Google sign-in. Prefer RCS? Connect Google Messages, as before. Chats now translate every message you can see, newest first. Fixed sharing photos into Transmit on Android 12. The privacy policy is updated for SMS mode.
+Adds an SMS/MMS only mode. Privacy policy updated.
 ```
 
 The [earlier draft](#earlier-draft) below predates SMS mode: its "Transmit works with Google Messages" and "What you need" parts are wrong for 1.1.0.

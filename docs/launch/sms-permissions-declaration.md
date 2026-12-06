@@ -1,6 +1,6 @@
 # SMS permissions declaration (1.1.0, SMS mode)
 
-Ready-to-paste answers for Play Console → App content → **Sensitive app permissions → SMS and Call Log permissions** (the Permissions Declaration Form), plus the demo video script and the common rejection causes. Drafted on 2026-12-04 from the spec, `docs/product/sms-mode.md`, before SMS mode was built. **Check every claim and screen name against the build you upload:** the onboarding headings are draft copy (`docs/product/copy-review.md`).
+Ready-to-paste answers for Play Console → App content → **Sensitive app permissions → SMS and Call Log permissions** (the Permissions Declaration Form), plus the demo video script and the common rejection causes. Drafted on 2026-12-04 from the spec, `docs/product/sms-mode.md`, and checked against the 1.1.0 build on 2026-12-05 (the owner's final copy: the button on "Make Transmit your texting app" reads "Continue with SMS", and there's no note under it). If a screen name changes again, update the review instructions, the App access text and the video.
 
 Sources, checked 2026-12-04:
 
@@ -55,14 +55,14 @@ Transmit asks to become the default SMS app with Android's role dialog during se
 
 ### 3. Instructions for app review
 
-Paste this (1,217 characters). The key is in the App access text, not here.
+Paste this (1,226 characters). The key is in the App access text, not here.
 
 ```text
 Use an Android 12+ phone or emulator that can receive texts. On the Android Emulator, send it a text with:
 adb emu sms send 5550123 "Are we still on for dinner tonight?"
 
 1. Open Transmit. Pick a language to practice (for example Spanish) and the one you speak (English). Tap Continue.
-2. On "Make Transmit your texting app", tap Continue. Android asks to make Transmit the default SMS app: choose Transmit and tap Set as default.
+2. On "Make Transmit your texting app", tap Continue with SMS. Android asks to make Transmit the default SMS app: choose Transmit and tap Set as default.
 3. Reviewers can't use the free week, so "Turn on translation" may show next: tap "Use my own AI key", choose OpenRouter, paste the key from the App access instructions and tap Save. The inbox opens with the texts on the phone, in Spanish.
 4. Send a text to the device. Transmit saves it, notifies you and shows it in Spanish. Tap it to see the original.
 5. Reply in Spanish (the check icon gives feedback) and tap Send. It goes out as a normal SMS, in English.
@@ -75,11 +75,11 @@ No SIM: long-press the heading in step 2 for a demo inbox with sample chats. It 
 
 Paste the link to the demo video: **[UNLISTED YOUTUBE URL]**. Upload it to YouTube as **Unlisted** (not Private, which reviewers can't open), or to Drive with "Anyone with the link". Check the link in a signed-out window first. Script: [Demo video](#demo-video-script).
 
-The video was recorded on 2026-12-05: `~/Downloads/transmit-1.1.0-sms-declaration.mp4` (57 s, 1920 × 1080, captioned, no audio). It isn't in the repo. YouTube: upload it as Unlisted, title "Transmit: default SMS app demo", "No, it's not made for kids", then paste the `youtu.be` link here and in the form.
+The video is `~/Downloads/transmit-1.1.0-sms-declaration.mp4` (55 s, 1920 × 1080, captioned, no audio), re-recorded on 2026-12-05 from the final 1.1.0 code ("Continue with SMS", no note). The first take, with the old button and the note, is kept as `transmit-1.1.0-sms-declaration-old.mp4`: don't upload it. Neither is in the repo. YouTube: upload it as Unlisted, title "Transmit: default SMS app demo", "No, it's not made for kids", then paste the `youtu.be` link here and in the form.
 
 ### 5. Access to restricted content
 
-Choose **"All or some functionality is restricted"**. Texting needs no login, but translation needs AI, and reviewers can't use free trials. Leave username and password empty, and paste the same text as App content → App access ("Demo mode", in `content-rating-and-declarations.md`, [proposed for 1.1.0](content-rating-and-declarations.md#proposed-for-110-sms-mode)), with the review key filled in from `~/.config/transmit/review-key.env`.
+Choose **"All or some functionality is restricted"**. Texting needs no login, but translation needs AI, and reviewers can't use free trials. Leave username and password empty, and paste the same text as App content → App access ("Demo mode", in `content-rating-and-declarations.md`, [for 1.1.0](content-rating-and-declarations.md#for-110-sms-mode)): `~/.config/transmit/app-access-text-1.1.0.txt` has it with the review key filled in.
 
 ### 6. Confirm
 
@@ -90,7 +90,7 @@ Tick both boxes (the declaration is accurate; you agree to the terms for the dec
 For your answers and for any reviewer question:
 
 - **It never asks for SMS permissions at runtime.** The only way in is Android's role dialog (`RoleManager.createRequestRoleIntent(ROLE_SMS)`). Nothing reads the message store before the role is held.
-- **If the user says no,** the "Make Transmit your texting app" screen stays. Continue asks again (if Android stops showing the dialog after repeated denials, it opens Default apps in Settings). "Use RCS with Google Messages instead" pairs with Google Messages, which uses no SMS permissions.
+- **If the user says no,** the "Make Transmit your texting app" screen stays, with a "Choose in Settings" link (Default apps). Continue with SMS asks again (if Android stops showing the dialog after repeated denials, it opens Default apps in Settings). "Use RCS with Google Messages instead" pairs with Google Messages, which uses no SMS permissions.
 - **If the user chooses another texting app later** (in Google Messages or in Settings), Transmit notices at once (`ACTION_DEFAULT_SMS_PACKAGE_CHANGED`, plus `RoleManager.isRoleHeld` on every open). It stops reading and writing the message store, stops sending, and stops SMS notifications: the new app owns them. Every open then shows "Connect Google Messages", with "Keep using SMS in Transmit" to ask for the role again. There's no third option.
 - **Existing users** who paired with Google Messages before 1.1.0 stay in that mode. They never see the role dialog, and the SMS permissions stay ungranted.
 - Texts stay in the phone's message store, for whichever app is the default.
@@ -99,7 +99,7 @@ For your answers and for any reviewer question:
 
 **Goal:** show the role dialog, then texts arriving and translated, in under 60 s. Captioned, no audio needed. Recorded on the emulator only: agents never touch the phones, and no real chats or numbers may show.
 
-Recorded on 2026-12-05 as below (57 s), from a release build of `2c64607` (versionCode 250).
+Recorded on 2026-12-05 as below (57 s), from a release build of `2c64607` (versionCode 250); re-recorded the same day (55 s) from a release build of `ae5ea3b` (versionCode 264), the owner's final copy.
 
 ### Setup
 
@@ -117,9 +117,9 @@ Recorded on 2026-12-05 as below (57 s), from a release build of `2c64607` (versi
 | --- | --- | --- | --- |
 | 1 | 0–4 s | Title card | Transmit · Default SMS app: permissions demo |
 | 2 | 4–8 s | Launcher → Transmit's icon → "What are you practicing?" (Español, English, Intermediate) → Continue | Open Transmit and pick a language |
-| 3 | 8–12 s | "Make Transmit your texting app", with "Your texts are translated · Privacy policy" → Continue | Transmit never asks for SMS permissions any other way |
-| 4 | 12–18 s | Android's "Set Transmit as your default SMS app?" (held), Transmit picked with Android's description of the role (held), Set as default | Android's default SMS app dialog. The role grants the SMS permissions. |
-| 5 | 18–21 s | The inbox: Rachel, Kyle, Ben, Ana, every preview in Spanish (key entry cut) | The texts already on the phone, in Spanish |
+| 3 | 8–12 s | "Make Transmit your texting app" (no note under the button) → Continue with SMS | The user taps Continue with SMS. Transmit never asks for SMS permissions any other way |
+| 4 | 12–18 s | Android's "Set Transmit as your default SMS app?" (held), Transmit picked with Android's description of the role (held), Set as default | Continue with SMS opens Android's default SMS app dialog. The role grants the SMS permissions. |
+| 5 | 18–21 s | The inbox: the RCS banner, then Rachel, Kyle, Ben, Ana, every preview in Spanish (key entry cut) | The texts already on the phone, in Spanish |
 | 6 | 21–25 s | Launcher; `emu sms send 5550123 "Are we still on for dinner tonight? What time works for you?"`; the shade shows Transmit's notification in Spanish | A new SMS arrives: received, saved to the message store, notified |
 | 7 | 25–33 s | Tap the notification: Kyle's chat, all in Spanish. Tap the new text (the English original), tap again | Tap a text to see the original |
 | 8 | 33–42 s | Type "Si, a las ocho" in the Español box, tap the check: the tutor corrects it to "Sí, a las ocho." and fills in "Yes, at eight." Use the correction | Reply in Spanish |
@@ -127,7 +127,7 @@ Recorded on 2026-12-05 as below (57 s), from a release build of `2c64607` (versi
 | 10 | 45–53 s | Settings' Default SMS app page → Messages → launcher → Transmit: "Connect Google Messages" | Not the default SMS app any more: Transmit stops reading, saving and sending texts |
 | 11 | 53–57 s | End card | SMS access only as the default SMS app |
 
-What differs from the first draft of this script: no heads-up showed for the text on this emulator, so shot 6 opens the shade; Settings opens straight on the Default SMS app page; there's no second emulator. The search bar's "<$0.01" pill is the spending shown to anyone using their own key, reviewers included.
+What differs from the first draft of this script: no heads-up showed for the text on this emulator, so shot 6 opens the shade; Settings opens straight on the Default SMS app page; there's no second emulator. In the re-recording, about 0.3 s between shots 10 and 11's last screen was cut: reopening after the role went briefly showed the restored chat with RCS mode's Pair banner before Connect Google Messages (a cosmetic flash in the app, not fixed). The search bar's "<$0.01" pill is the spending shown to anyone using their own key, reviewers included.
 
 ### Before uploading
 
@@ -140,15 +140,15 @@ What differs from the first draft of this script: no heads-up showed for the tex
 
 | Cause | How we avoid it | Status |
 | --- | --- | --- |
-| **"Requested permissions do not match core functionality"** (the most common SMS rejection) | Declare only Default SMS handler. The listing's first lines say Transmit is a default SMS app (`store-listing.md`, proposed for 1.1.0), and the video shows it working as one. | Docs ready; listing to update |
+| **"Requested permissions do not match core functionality"** (the most common SMS rejection) | Declare only Default SMS handler. The declaration's description and the video show Transmit working as the default SMS app. | Docs ready |
 | **Asking for SMS permissions before being the default** | The role dialog is the only way in; no `requestPermissions` for SMS anywhere. Check the build: no SMS permission in any runtime request, and nothing touches `content://sms` or `content://mms` without the role. | Spec; check in the build |
 | **Not able to do the job of a default SMS app** ("a default SMS handler must be able to send text messages") | Android only offers the role to an app with the `SMS_DELIVER` and `WAP_PUSH_DELIVER` receivers, the `RESPOND_VIA_MESSAGE` service and a `SENDTO` activity for `sms:`, `smsto:`, `mms:` and `mmsto:`. Transmit also sends multipart SMS, MMS and group MMS, downloads MMS, and handles sent and failed status (spec, "Required"). Test it all on the emulator. | Spec; test on the emulator |
 | **Still using SMS access after losing the role** | Role loss is detected at once and on every open. No reads, writes, sends or SMS notifications after it. Shot 10 of the video shows it. | Spec; test on the emulator |
-| **The listing doesn't describe the SMS function** | The proposed description leads with it. Android's own requirement: "Your app must make its core functionality clear in the Play Store description." | Proposed in `store-listing.md` |
-| **Video missing the feature, or can't be opened** | The script shows the real app, the role dialog, a text arriving translated and a reply going out. Unlisted, checked signed out. | Recorded 2026-12-05; to upload |
+| **The listing doesn't describe the SMS function** (Android: "Your app must make its core functionality clear in the Play Store description") | The listing stays as it is (owner, 2026-12-05): it says "SMS/RCS text messages" but not "default SMS app". A fallback description that leads with it is in `store-listing.md`, for a resubmission if Play objects. | Accepted risk (owner) |
+| **Video missing the feature, or can't be opened** | The script shows the real app, the role dialog, a text arriving translated and a reply going out. Unlisted, checked signed out. | Re-recorded 2026-12-05 with the final copy; to upload |
 | **Reviewer can't reach the feature** (no SIM, free trial blocked) | The instructions give the emulator command, the review key path and a demo fallback. App access leads with the SMS path. | Docs ready |
-| **No prominent disclosure before message text goes to the AI** (User Data policy: "These requirements also apply to third-party AI integrations") | Since 1.0.8 the free week starts on its own once set up. Right under Continue on "Make Transmit your texting app", the app shows "Your texts are translated · Privacy policy" (the policy linked); tapping Continue is the consent. It doesn't say AI: the owner's rule is that onboarding copy never mentions AI, so the linked privacy policy names the AI provider. The full note (`ai_disclosure_managed`) shows on the free week's failure step and on Plans. The Pair step ("Use RCS with Google Messages instead") has no note. A reviewer could still ask for the disclosure to say where texts go. | Built 2026-12-05 (owner's wording) |
-| **Privacy policy or Data safety doesn't match** | Both updated for SMS mode in the same commit as this file. Deploy the Worker before submitting. | Drafted; not deployed |
+| **No prominent disclosure before message text goes to the AI** (User Data policy: "These requirements also apply to third-party AI integrations") | No in-app note on "Make Transmit your texting app" (the owner removed it, 2026-12-05); the disclosure is in the privacy policy, linked from the store listing and Settings. A reviewer may ask for an in-app disclosure before texts are translated. | Accepted risk (owner) |
+| **Privacy policy or Data safety doesn't match** | Both updated for SMS mode. The policy went live on 2026-12-05 (effective that day, Worker version `c3261d5e`); Data safety's answers don't change. | Done |
 | **SMS data used for something else** (ads, profiling, selling, uploading history: Spyware and User Data policies) | Only the text of messages being translated leaves the phone, straight to the AI provider, with speakers labelled "Me" or "Them". Never to Transmit's server, no ads, and Analytics events carry no message data. | True today; keep it so |
 | **Extra permissions, from libraries or the old build** | Check the merged release manifest before uploading: the five SMS permissions plus `READ_PHONE_STATE` (no `WRITE_SMS` or `READ_PHONE_NUMBERS`, see step 1), and no call-log permission. | Check in the build |
 | **Emergency texts held back** | Texts to emergency numbers are never gated by the paywall or translation (spec). | Spec; test on the emulator |

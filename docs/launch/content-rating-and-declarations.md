@@ -165,7 +165,7 @@ These aren't form answers, but reviewers check them, and the forms above assume 
    - Put it on onboarding step 3, and on the "Turn on translation" sheet, right above **Start your free week** and **Use my own AI key**. Tapping either button is the consent. Suggested copy (Google's suggested pattern):
      > To translate, Transmit sends the text of your messages, and a few earlier ones from the same chat, to an AI service: OpenRouter for the free week and plans, or the provider you choose. It isn't stored on Transmit's server. Privacy policy
    - If sender names stay in the AI context, add "and the names of the people in the chat".
-   - **Since 1.0.8 this note shows only if the free week fails** (it starts on its own after pairing, with no step 3). For 1.1.0, where SMS texts go to the AI, "Make Transmit your texting app" shows a shorter note under Continue: "Your texts are translated · Privacy policy" (built 2026-12-05). It doesn't say AI, by the owner's rule that onboarding copy never mentions AI; the linked privacy policy has the details. The Pair step has none (`sms-permissions-declaration.md`, rejection causes).
+   - **Since 1.0.8 this note shows only if the free week fails** (it starts on its own after pairing, with no step 3). For 1.1.0, where SMS texts go to the AI, "Make Transmit your texting app" has **no** note: a short one ("Your texts are translated · Privacy policy") was built and then removed by the owner on 2026-12-05, with the button renamed "Continue with SMS". The disclosure lives in the privacy policy, linked from the store listing and Settings. An accepted risk (`sms-permissions-declaration.md`, rejection causes).
 3. **Say that subscriptions renew automatically.**
    - The [Subscriptions policy](https://support.google.com/googleplay/android-developer/answer/9900533) lists, as a violation, "Monthly subscriptions that do not inform users they will be automatically renewed and charged every month."
    - The Plans screen shows the price, "/month" and "Cancel anytime in Google Play" (`plans_cancel_anytime`), but not that the plan renews.
@@ -199,9 +199,9 @@ Play calls this section "Sign in details" now; the entry is named "Demo mode", a
 
 The review key (`transmit-review`) was created on 2026-11-21 in the Transmit Customers workspace: a $3 limit, no monthly reset and no expiry. It's in `~/.config/transmit/review-key.env`, and the text above with the key filled in is in `~/.config/transmit/app-access-text.txt`; neither is in the repo. A test translation through it worked, and the workspace guardrail refused a non-Gemma model. Watch its spending, and if it leaks, delete it and paste a new one.
 
-## Proposed for 1.1.0 (SMS mode)
+## For 1.1.0 (SMS mode)
 
-**Proposed, not yet in Play Console.** It replaces the text above in the same "Demo mode" entry (App content → App access → Sign in details → "Any other information required to access your app"). Paste it when you submit 1.1.0, not before: an App content edit joins whatever review is pending, and builds before 1.1.0 need the text above.
+**Final for 1.1.0 (2026-12-05), not yet in Play Console.** It replaces the text above in the same "Demo mode" entry (App content → App access → Sign in details → "Any other information required to access your app"). Paste it when you submit 1.1.0, not before: an App content edit joins whatever review is pending, and builds before 1.1.0 need the text above.
 
 What changed:
 
@@ -209,13 +209,13 @@ What changed:
 - The key comes first, not only "if the free week can't start": Play's Sign in details page says reviewers can't use free trials.
 - The demo stays as the fallback for review devices without a SIM.
 
-491 of the 500 characters with the key (checked by script, with a 73-character OpenRouter key):
+498 of the 500 characters with the key (checked by script, with the 73-character review key; the same margin as 1.0.8's text, which Play accepted). It names the button "Continue with SMS", as in the 1.1.0 build:
 
-> No login needed. Pick your languages. On "Make Transmit your texting app" tap Continue and set Transmit as the default SMS app. Texts on the phone and new ones show translated. Reviewers can't use the free week: on "Turn on translation" (or Settings > Advanced) tap "Use my own AI key", choose OpenRouter, paste the key below, tap Save. No SIM? Long-press that heading for a demo inbox.
+> No login needed. Pick your languages. On "Make Transmit your texting app" tap Continue with SMS and make Transmit the default SMS app. Texts on the phone and new ones show translated. Reviewers can't use the free week: on "Turn on translation" (or Settings > Advanced) tap "Use my own AI key", choose OpenRouter, paste the key below, tap Save. No SIM? Long-press that heading for a demo inbox.
 >
 > OpenRouter key for reviewers: [REVIEW KEY]
 
-- The headings are draft copy. If "Make Transmit your texting app" or "Turn on translation" changes in the build, change them here before submitting.
+- The headings and the button match the 1.1.0 build (checked on the emulator, 2026-12-05). If "Make Transmit your texting app", "Continue with SMS" or "Turn on translation" changes, change them here before submitting. There's no room left: any longer wording must be paid for elsewhere.
 - Paste the same text in the SMS declaration's restricted-access step.
-- Keep the filled-in copy outside the repo, next to the current one (for example `~/.config/transmit/app-access-text-1.1.0.txt`).
+- The filled-in copy is `~/.config/transmit/app-access-text-1.1.0.txt` (outside the repo, next to 1.0.8's `app-access-text.txt`).
 - If 1.1.0 is rejected and you ship a 1.0.x update instead, paste the earlier text back.

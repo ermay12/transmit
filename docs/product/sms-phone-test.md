@@ -35,7 +35,7 @@ Before: note who holds the role (`adb -s <serial> shell cmd role get-role-holder
 
 | # | Step (time) | Pass when |
 |---|---|---|
-| 1 | **Role** (5 min). Open Transmit Test from the launcher. Languages, then "Make Transmit your texting app" (the note "Your texts are translated · Privacy policy" under Continue). Continue → "Set Transmit Test as your default SMS app?" → pick **Transmit Test** (not Messages; if a plain "Transmit" is listed, not that either) → Set as default. | The inbox opens with no other prompts. The role holder is `com.ermay12.transmit.smstest`. |
+| 1 | **Role** (5 min). Open Transmit Test from the launcher. Languages, then "Make Transmit your texting app" (no note under the button). Continue with SMS → "Set Transmit Test as your default SMS app?" → pick **Transmit Test** (not Messages; if a plain "Transmit" is listed, not that either) → Set as default. | The inbox opens with no other prompts. The role holder is `com.ermay12.transmit.smstest`. |
 | 2 | **Own number** (1 min). Find `Own numbers:` in the log. | It reads "1 of 1 SIMs" (or "N of N"). Record the counts only; the number is never logged. "0" means the carrier SIM doesn't report it, and it's learned from the first group MMS. |
 | 3 | **Inbox and history** (10 min). Scroll the inbox; open a few 1:1 chats, including one that was RCS. | Names and photos show. Previews and visible messages translate (≈ or real). RCS history mirrored by Google Messages shows as ordinary messages; older MMS pictures show. |
 | 4 | **Dual SIM** (1 min), if the phone has two. Long-press a message → Details. | The SIM row names the right SIM. |

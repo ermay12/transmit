@@ -29,11 +29,11 @@ Persist the mode (`NONE` / `SMS` / `RCS`). The UI switches at runtime without a 
 ## New first run
 
 1. **Languages.** Unchanged.
-2. **Make Transmit your texting app** (draft copy, owner reviews in `copy-review.md`):
+2. **Make Transmit your texting app** (copy in `copy-review.md`; the button and the note owner-approved 2026-12-05):
    - Heading: "Make Transmit your texting app"
    - One line: "See your texts in {practice language} right away."
-   - Primary button "Continue": opens the system role dialog (`createRequestRoleIntent(ROLE_SMS)`). If Android stops showing the dialog after repeated denials, open the default-apps settings instead.
-   - Under Continue: "Your texts are translated · Privacy policy" (the policy linked). Onboarding copy never mentions AI (owner, 2026-12-05).
+   - Primary button "Continue with SMS": opens the system role dialog (`createRequestRoleIntent(ROLE_SMS)`). If Android stops showing the dialog after repeated denials, open the default-apps settings instead.
+   - No note under the button (owner, 2026-12-05): the privacy policy, linked from the store listing and Settings, has the disclosure. Onboarding copy never mentions AI. After a refusal, a "Choose in Settings" link opens Default apps.
    - Secondary text button "Use RCS with Google Messages instead": the existing Pair step (Google sign-in → emoji). Back from it returns here.
    - Warm Play Integrity on this screen, as the Pair step does today.
    - Keep the demo long-press on the heading.
@@ -46,7 +46,7 @@ Persist the mode (`NONE` / `SMS` / `RCS`). The UI switches at runtime without a 
 
 ## Inbox in SMS mode
 
-- **Banner at the top:** "You will miss RCS texts until you enable them". Tapping it opens **Turn on RCS**. Keep it simple: one sentence, tappable; it may wrap to two lines (owner, 2026-12-05).
+- **Banner at the top:** "You will miss RCS group chats until you set up RCS" (owner, 2026-12-05; also Settings' Turn on RCS subtitle). Tapping it opens **Turn on RCS**. Keep it simple: one sentence, tappable; it may wrap to two lines (owner, 2026-12-05).
 - **History:** Google Messages mirrors 1:1 RCS history into `content://mms` as `ct_t=text/plain` rows (verified on a Pixel, Android 17). Show those as ordinary messages, so the inbox isn't empty. On Android 17 the role holder can read restricted (E2EE) rows.
 
 ## Switching to RCS
@@ -61,7 +61,7 @@ Persist the mode (`NONE` / `SMS` / `RCS`). The UI switches at runtime without a 
 An app can't hand the role back itself. The user does it in Google Messages or in Settings.
 
 **Resilience:** detect role loss with a manifest receiver for `Telephony.Sms.Intents.ACTION_DEFAULT_SMS_PACKAGE_CHANGED`, and check `RoleManager.isRoleHeld` on every resume and cold start. The user may switch and come back minutes or days later, or switch by accident (Google Messages nags whenever it's opened). Whenever the stored mode is SMS and the role is gone, every app open shows **Connect Google Messages**:
-- The current Pair layout with its own body, "Connect Transmit to Google Messages to get all your texts, including RCS." (RCS mode's Pair screen keeps its copy), then "Sign in to the Google account Google Messages uses" / "Tap the matching emoji in Google Messages" / "Come back to Transmit", with button "Connect" opening the existing Google sign-in pairing. If an old GM session is still valid, reconnect without asking ("Connecting to Google Messages…" shows meanwhile).
+- The current Pair layout with its own body, "Connect Transmit to Google Messages to get all your texts, including RCS." (RCS mode's Pair screen keeps its copy), then "Sign in to the Google account that Google Messages uses" (owner, 2026-12-05; onboarding's Pair step shares the string) / "Tap the matching emoji in Google Messages" / "Come back to Transmit", with button "Connect" opening the existing Google sign-in pairing. If an old GM session is still valid, reconnect without asking ("Connecting to Google Messages…" shows meanwhile).
 - Secondary: "Keep using SMS in Transmit" requests the role again (back to SMS mode).
 - No third option: without the role or a pairing there is no data source.
 
@@ -312,7 +312,7 @@ Phase 3 is merged (`adfb935`; only these Progress notes conflicted, both kept), 
 - **`smstest` build type** (`app/build.gradle.kts`): debug's code, resources and manifest (`sourceSets`), as "Transmit Test", `com.ermay12.transmit.smstest`, versionName `…-smstest`. Analytics off three ways: `firebase_analytics_collection_deactivated=true` (a placeholder in the debug manifest, false for debug), `BuildConfig.ANALYTICS=false` (TransmitApp never enables collection) and so no Firebase instance in `Analytics`. `app/src/smstest/google-services.json` is the Play app's with the package name changed, only for the plugin. Provider authorities all use `${applicationId}` / `packageName`. How to use it on a phone: `sms-phone-test.md`.
 - **Verified on emulator-5554** beside the debug `com.ermay12.transmit`: both installed; the real role dialog lists "Transmit" and "Transmit Test" separately and Transmit Test took the role; the inbox with history and translations; an incoming SMS stored, notified and translated; the role back to Google Messages shows Connect Google Messages. Logcat: "App measurement deactivated via the manifest", "Event not sent since app measurement is disabled", no uploads. Then uninstalled; Google Messages is the default.
 - **Turn on RCS:** step 1 follows the button (`GoogleMessages.openLabel`): "Get Google Messages" when Google Messages can't be opened. Checked on the emulator with it disabled, and back to "Open Messages" on resume once enabled.
-- **Onboarding step 2's note is on** (`SHOW_TRANSLATION_NOTE`, string `onboarding_translation_note`): "Your texts are translated · Privacy policy" under Continue. Owner's rule: onboarding copy never mentions AI. The compliance docs quote it, and note it no longer says AI.
+- **Onboarding step 2's note is on** (removed later that day by the owner: see "Owner's final copy" below) (`SHOW_TRANSLATION_NOTE`, string `onboarding_translation_note`): "Your texts are translated · Privacy policy" under Continue. Owner's rule: onboarding copy never mentions AI. The compliance docs quote it, and note it no longer says AI.
 
 ### Demo video, 2026-12-05
 
@@ -372,3 +372,10 @@ From a review before building 1.1.0 (commits `c780ca9`..`ec5d734`), each with un
 - **Share on Android 12/12L** (older bug, lint NewApi): `MainActivity` reads `EXTRA_STREAM` with `IntentCompat`. `lintRelease` has no NewApi errors left (its remaining errors are older MissingPermission and RestrictedApi ones).
 
 **Not checked on a device:** all of the above is unit-tested only. Worth a look on the emulator: a role loss with SMS notifications up, then reopening (they go); a refusal of the role dialog (the link shows and opens Default apps).
+
+### Owner's final copy and submission prep, 2026-12-05
+
+- **Copy** (`ae5ea3b`, owner-approved in `copy-review.md`): "Make Transmit your texting app" has "Continue with SMS" (new `onboarding_sms_continue`) and no note under it (`onboarding_translation_note` and `SHOW_TRANSLATION_NOTE` deleted); the banner and Settings' Turn on RCS subtitle read "You will miss RCS group chats until you set up RCS"; sign-in step 1 reads "Sign in to the Google account that Google Messages uses" on Connect Google Messages and onboarding's Pair step (one string). The Pairing screen's own `pair_step_sign_in` ("Sign in with the Google account Google Messages uses") wasn't changed.
+- **Privacy policy and terms** live, effective December 5, 2026 (Worker version `c3261d5e`; only the pages changed since `4c5e3fc5`). Release notes and the unchanged listing: `store-listing.md`. Submission steps: `docs/launch/submission-1.1.0.md`.
+- **Video** re-recorded from a release build of `ae5ea3b` on emulator-5554 (`sms-permissions-declaration.md`). The release build did the whole script: role dialog, translated inbox with the new banner, notification, tutor check, send, and Connect Google Messages after the role went to Messages.
+- **Seen while recording** (not fixed, cosmetic): reopening after the role went shows, for about 0.3 s, the restored chat with RCS mode's "Pair with Google Messages" banner before Connect Google Messages. And the own-key dialog's Save is hidden behind the keyboard while it's up (Back closes the keyboard; a tap where Save is drawn lands on a key instead). Both predate this change.
