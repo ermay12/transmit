@@ -107,7 +107,7 @@
     <!-- Pairing with Google Messages (where Connect in onboarding leads), and the banner when messages stop flowing. -->
     <string name="pair_title">Pair with Google Messages</string>
     <string name="pair_intro">Transmit sends and receives through Google Messages on this phone, the same way Messages for Web does. Nothing changes for the people you text.</string>
-    <string name="pair_step_sign_in">Sign in with the Google account Google Messages uses</string>
+    <string name="pair_step_sign_in">Sign in to the Google account that Google Messages uses</string>
     <string name="pair_step_confirm">Google Messages asks you to confirm: tap the emoji Transmit shows</string>
     <string name="pair_sign_in">Sign in with Google</string>
     <string name="pair_sign_in_again">Sign in again</string>

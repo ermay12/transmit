@@ -2,7 +2,7 @@
 
 **Not yet reviewed (SMS mode, 1.1.0, 2026-12-05, branch `sms-mode`):** the new first run, the SMS inbox's banner, Turn on RCS and Connect Google Messages. Draft copy from `docs/product/sms-mode.md`. Connect Google Messages reuses the approved pairing-step lines (`onboarding_pair_sign_in`, `onboarding_pair_emoji`, `onboarding_pair_return`, `onboarding_pair_connect`), and Turn on RCS reuses `onboarding_pair_return` and `action_not_now`; only the strings below are new. Owner's rule: no onboarding copy mentions AI.
 
-**Owner-approved 2026-12-05** (marked below): step 2's button reads "Continue with SMS" (`onboarding_sms_continue`; the other steps keep `onboarding_continue`, "Continue"); the note under it (`onboarding_translation_note`, "Your texts are translated · Privacy policy") is removed, string and all; the banner and Settings' Turn on RCS subtitle read "You will miss RCS group chats until you set up RCS"; and the sign-in step reads "Sign in to the Google account that Google Messages uses" on Connect Google Messages and on onboarding's Pair step, which share the string. The Pairing screen's own line (`pair_step_sign_in`, "Sign in with the Google account Google Messages uses") is a separate string and wasn't changed.
+**Owner-approved 2026-12-05** (marked below): step 2's button reads "Continue with SMS" (`onboarding_sms_continue`; the other steps keep `onboarding_continue`, "Continue"); the note under it (`onboarding_translation_note`, "Your texts are translated · Privacy policy") is removed, string and all; the banner and Settings' Turn on RCS subtitle read "You will miss RCS group chats until you set up RCS"; and the sign-in step reads "Sign in to the Google account that Google Messages uses" on Connect Google Messages and on onboarding's Pair step, which share the string. The Pairing screen's own line (`pair_step_sign_in`) is a separate string; the owner had it match on 2026-12-06, after 1.1.0 (268) was submitted, so it ships in the release after 1.1.0.
 
 | Screen | String resource | English text |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ The privacy policy link (`privacy_policy`) opens https://transmit.ermay12.worker
 | Onboarding: turn on translation, not from Play | `privacy_policy` | Privacy policy |
 | Pairing | `pair_title` | Pair with Google Messages |
 | Pairing | `pair_intro` | Transmit sends and receives through Google Messages on this phone, the same way Messages for Web does. Nothing changes for the people you text. |
-| Pairing | `pair_step_sign_in` | Sign in with the Google account Google Messages uses |
+| Pairing | `pair_step_sign_in` | Sign in to the Google account that Google Messages uses (owner, 2026-12-06; after 1.1.0) |
 | Pairing | `pair_step_confirm` | Google Messages asks you to confirm: tap the emoji Transmit shows |
 | Pairing | `pair_sign_in` | Sign in with Google |
 | Pairing | `pair_finding_phone` | Finding your phone… |
