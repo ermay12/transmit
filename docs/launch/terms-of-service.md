@@ -8,14 +8,14 @@ show, highlighted.
 Facts come from docs/product/release-1.0.md, docs/product/copy-review.md (Plans screen), backend/API.md and
 backend/wrangler.jsonc on branch play-launch at 0da7c0f. Data practices live only in privacy-policy.md: link to it,
 don't repeat it. When these terms change, set a new effective date.
-From 1.1.0 (drafted 2026-12-04 on branch sms-mode, NOT DEPLOYED): SMS mode, where Transmit is the default SMS app.
-The short version and section 2 changed, so they no longer say Google Messages always stays the texting app. Set a new
-effective date and deploy with the privacy policy, before 1.1.0 is submitted (launch-checklist.md, 1.1.0).
+From 1.1.0 (drafted 2026-12-04 on branch sms-mode; deployed with the privacy policy on 2026-12-05, effective December 5,
+2026): SMS mode, where Transmit is the default SMS app. The short version and section 2 changed, so they no longer say
+Google Messages always stays the texting app. Section 6 names Listen, which uses the allowance too (since 1.0.5).
 -->
 
 # Transmit terms of service
 
-**Effective date:** November 20, 2026
+**Effective date:** December 5, 2026
 
 These terms are the agreement between you and me, Eric Maynard, for using Transmit. Please read them. If anything is unclear, write to me at ermay12@gmail.com. How Transmit handles your data is in the [privacy policy](https://transmit.ermay12.workers.dev/privacy).
 
@@ -71,7 +71,7 @@ There are two monthly plans: **Transmit** and **Transmit Plus**. Transmit Plus h
 
 ## 6. The monthly AI allowance
 
-- Each plan includes an AI allowance for each billing period. Translations, Check my translation, Explain, pinyin and romaji all use it.
+- Each plan includes an AI allowance for each billing period. Translations, Check my translation, Explain, Listen, pinyin and romaji all use it.
 - The amount shown in the app, such as "around 3,000 translations a month", is an estimate, not a promise. How far the allowance goes depends on how long the messages are and which features you use.
 - The allowance resets at the start of each billing period, when your plan renews. Unused allowance doesn't roll over to the next period.
 - When it's used up, AI pauses until it resets, unless you upgrade. Texting keeps working, and the original messages always show.
