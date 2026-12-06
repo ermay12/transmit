@@ -52,10 +52,10 @@ No change needed:
 - **Category:** Communication fits a default SMS app even better.
 - **Screenshots:** they show chats from the demo, which look the same in both modes. Caption 2, "Your real texts, SMS and RCS", is still true. No screenshot of the role screen is needed.
 
-**Release notes** ("What's new", 500 characters max; 289). Privacy policy section 12 promises to mention the policy change:
+**Release notes** for 1.1.0 ("What's new", 500 characters max; 339). Final for the 1.1.0 build (2026-12-05): the proposal plus the Android 12 share fix. Plain words, no mention of AI (owner's rule). Privacy policy section 12 promises to mention the policy change:
 
 ```text
-Transmit can now be your texting app. Make it your default SMS app and your texts show up translated right away, with no Google sign-in. Prefer RCS? Connect Google Messages, as before. Chats now translate every message you can see, newest first. The privacy policy is updated for SMS mode.
+Transmit can now be your texting app. Make it your default SMS app and your texts show up translated right away, with no Google sign-in. Prefer RCS? Connect Google Messages, as before. Chats now translate every message you can see, newest first. Fixed sharing photos into Transmit on Android 12. The privacy policy is updated for SMS mode.
 ```
 
 The [earlier draft](#earlier-draft) below predates SMS mode: its "Transmit works with Google Messages" and "What you need" parts are wrong for 1.1.0.

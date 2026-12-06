@@ -214,6 +214,8 @@ Drafted on 2026-12-04 on branch `sms-mode` (spec: `docs/product/sms-mode.md`), b
 - `sms-permissions-declaration.md`: the SMS and Call Log declaration, the demo video script, and the rejection causes.
 - `privacy-policy.md` and `terms-of-service.md` (SMS mode), `data-safety.md` (the answers don't change), `store-listing.md` and `content-rating-and-declarations.md` (App access), each marked "proposed for 1.1.0".
 
+- [x] 1.1.0 (263) is 1.0.9 (214) plus SMS mode (branch `sms-mode`, spec and progress notes in `docs/product/sms-mode.md`): Transmit as the default SMS app, the new first run (languages, then "Make Transmit your texting app"), the RCS banner, Turn on RCS and Connect Google Messages, and the one translation scheduler (every visible message, newest first). It also has the pre-release review fixes (c780ca9..ec5d734): each MMS stored once, notifications from the transport just left cleared at start, `paired` sent once per install, paired-but-unfinished 1.0.x installs never shown the texting-app step, "Choose in Settings" after a refused role request, the own number never learned from a friend's, no message content in logs, and sharing into Transmit on Android 12. Unit tests pass; `lintRelease` has no NewApi errors. Built for upload on 2026-12-05 (`~/Downloads/transmit-1.1.0-263.aab`, signed with the upload key; the bundle's manifest has exactly the five SMS permissions plus `READ_PHONE_STATE` beside 1.0.9's, no call-log permission, no `WRITE_SMS` or `READ_PHONE_NUMBERS`). Not uploaded and not tagged: upload on submission day (step 10), then tag `play-1.1.0-263` (step 13). Release notes in `store-listing.md` (1.1.0).
+
 Do the steps in this order. Until step 10, nothing reaches Play.
 
 ### Before submission day

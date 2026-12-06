@@ -24,7 +24,7 @@ android {
         targetSdk = 36
         // Counts up with every commit, so each build installs over the last, whether built locally or by GitHub Actions.
         versionCode = commitCount
-        versionName = "1.0.9"
+        versionName = "1.1.0"
         // Firebase Analytics may run (TransmitApp decides when); false only in smstest.
         buildConfigField("boolean", "ANALYTICS", "true")
     }
