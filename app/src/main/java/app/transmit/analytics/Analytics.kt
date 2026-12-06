@@ -172,7 +172,7 @@ object Analytics {
     /** Transmit was the default SMS app and isn't any more: usually Google Messages was made the default. */
     fun smsRoleLost() = log("sms_role_lost")
 
-    /** "You will miss RCS texts until you enable them", the SMS-mode inbox's banner, was tapped. */
+    /** "You will miss RCS group chats until you set up RCS", the SMS-mode inbox's banner, was tapped. */
     fun rcsBannerTapped() = log("rcs_banner_tapped")
 
     /**

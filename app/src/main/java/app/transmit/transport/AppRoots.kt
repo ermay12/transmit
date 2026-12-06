@@ -40,6 +40,6 @@ object Roots {
      */
     fun plansOpenOnEnd(mode: AppMode): Boolean = mode != AppMode.SMS
 
-    /** The inbox's "You will miss RCS texts until you enable them" banner: SMS mode only. */
+    /** The inbox's "You will miss RCS group chats until you set up RCS" banner: SMS mode only. */
     fun rcsBanner(mode: AppMode): Boolean = mode == AppMode.SMS
 }

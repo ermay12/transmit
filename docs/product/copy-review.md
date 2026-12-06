@@ -1,18 +1,19 @@
 **Approved by the developer on 2026-11-19: all copy in this file, as it stands at 1.0.0-beta6 (3e29e19).** Copy changed after that needs a new review.
 
-**Not yet reviewed (SMS mode, 1.1.0, 2026-12-05, branch `sms-mode`):** the new first run, the SMS inbox's banner, Turn on RCS and Connect Google Messages. Draft copy from `docs/product/sms-mode.md`. Connect Google Messages reuses the approved pairing-step lines (`onboarding_pair_sign_in`, `onboarding_pair_emoji`, `onboarding_pair_return`, `onboarding_pair_connect`), and Turn on RCS reuses `onboarding_pair_return` and `action_not_now`; only the strings below are new. Step 2's note under Continue (`onboarding_translation_note`, then the Privacy policy link) shows since 2026-12-05 (`SHOW_TRANSLATION_NOTE` in `OnboardingScreen.kt`). Owner's rule: no onboarding copy mentions AI.
+**Not yet reviewed (SMS mode, 1.1.0, 2026-12-05, branch `sms-mode`):** the new first run, the SMS inbox's banner, Turn on RCS and Connect Google Messages. Draft copy from `docs/product/sms-mode.md`. Connect Google Messages reuses the approved pairing-step lines (`onboarding_pair_sign_in`, `onboarding_pair_emoji`, `onboarding_pair_return`, `onboarding_pair_connect`), and Turn on RCS reuses `onboarding_pair_return` and `action_not_now`; only the strings below are new. Owner's rule: no onboarding copy mentions AI.
+
+**Owner-approved 2026-12-05** (marked below): step 2's button reads "Continue with SMS" (`onboarding_sms_continue`; the other steps keep `onboarding_continue`, "Continue"); the note under it (`onboarding_translation_note`, "Your texts are translated · Privacy policy") is removed, string and all; the banner and Settings' Turn on RCS subtitle read "You will miss RCS group chats until you set up RCS"; and the sign-in step reads "Sign in to the Google account that Google Messages uses" on Connect Google Messages and on onboarding's Pair step, which share the string. The Pairing screen's own line (`pair_step_sign_in`, "Sign in with the Google account Google Messages uses") is a separate string and wasn't changed.
 
 | Screen | String resource | English text |
 | --- | --- | --- |
 | Onboarding step 2: texting app (long-press the heading for the demo) | `onboarding_sms_title` | Make Transmit your texting app |
 | Onboarding step 2: texting app (%1$s is the practice language in English, e.g. "Spanish") | `onboarding_sms_body` | See your texts in %1$s right away. |
-| Onboarding step 2: texting app (opens Android's default-SMS-app dialog) | `onboarding_continue` | Continue |
+| Onboarding step 2: texting app (opens Android's default-SMS-app dialog; owner-approved 2026-12-05) | `onboarding_sms_continue` | Continue with SMS |
 | Onboarding step 2: texting app (leads to the pairing step) | `onboarding_sms_rcs_instead` | Use RCS with Google Messages instead |
-| Onboarding step 2: texting app, under Continue (the privacy policy link follows: "Your texts are translated · Privacy policy"; never mention AI) | `onboarding_translation_note` | Your texts are translated · |
 | Onboarding step 2: texting app, while the free week starts | `onboarding_setting_up` | Turning on translation… |
-| SMS inbox banner (tappable, one sentence; may wrap to two lines, owner OK 2026-12-05) | `rcs_banner` | You will miss RCS texts until you enable them |
+| SMS inbox banner (tappable, one sentence; may wrap to two lines; owner-approved 2026-12-05) | `rcs_banner` | You will miss RCS group chats until you set up RCS |
 | Settings in SMS mode (replaces the Google Messages row) | `rcs_title` | Turn on RCS |
-| Settings in SMS mode (the row's subtitle) | `rcs_banner` | You will miss RCS texts until you enable them |
+| Settings in SMS mode (the row's subtitle; owner-approved 2026-12-05) | `rcs_banner` | You will miss RCS group chats until you set up RCS |
 | Turn on RCS | `rcs_title` | Turn on RCS |
 | Turn on RCS (step 1, and the button, which opens Google Messages) | `rcs_open_messages` | Open Messages |
 | Turn on RCS (step 1, and the button, when Google Messages can't be opened; the button opens its Play listing) | `rcs_get_messages` | Get Google Messages |
@@ -21,7 +22,7 @@
 | Turn on RCS | `action_not_now` | Not now |
 | Connect Google Messages (SMS mode after another app became the default SMS app) | `connect_gm_title` | Connect Google Messages |
 | Connect Google Messages (new body; RCS mode's Pair screen keeps `onboarding_pair_body`) | `connect_gm_body` | Connect Transmit to Google Messages to get all your texts, including RCS. |
-| Connect Google Messages | `onboarding_pair_sign_in` | Sign in to the Google account Google Messages uses |
+| Connect Google Messages (owner-approved 2026-12-05) | `onboarding_pair_sign_in` | Sign in to the Google account that Google Messages uses |
 | Connect Google Messages | `onboarding_pair_emoji` | Tap the matching emoji in Google Messages |
 | Connect Google Messages | `onboarding_pair_return` | Come back to Transmit |
 | Connect Google Messages | `onboarding_pair_connect` | Connect |
@@ -54,7 +55,7 @@ The privacy policy link (`privacy_policy`) opens https://transmit.ermay12.worker
 | Onboarding: what you practice | `onboarding_continue` | Continue |
 | Onboarding: pair | `pair_title` | Pair with Google Messages |
 | Onboarding: pair (approved 2026-12-01) | `onboarding_pair_body` | You must connect Transmit to Google Messages to send and receive texts. |
-| Onboarding: pair (approved 2026-12-01) | `onboarding_pair_sign_in` | Sign in to the Google account Google Messages uses |
+| Onboarding: pair (approved 2026-12-01; this wording owner-approved 2026-12-05) | `onboarding_pair_sign_in` | Sign in to the Google account that Google Messages uses |
 | Onboarding: pair (approved 2026-12-01) | `onboarding_pair_emoji` | Tap the matching emoji in Google Messages |
 | Onboarding: pair (approved 2026-12-01) | `onboarding_pair_return` | Come back to Transmit |
 | Onboarding: pair (approved 2026-12-01) | `onboarding_pair_connect` | Connect |

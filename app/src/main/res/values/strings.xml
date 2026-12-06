@@ -50,7 +50,7 @@
     <string name="onboarding_level">Your level</string>
     <string name="onboarding_change">Change</string>
     <string name="onboarding_pair_body">You must connect Transmit to Google Messages to send and receive texts.</string>
-    <string name="onboarding_pair_sign_in">Sign in to the Google account Google Messages uses</string>
+    <string name="onboarding_pair_sign_in">Sign in to the Google account that Google Messages uses</string>
     <string name="onboarding_pair_emoji">Tap the matching emoji in Google Messages</string>
     <string name="onboarding_pair_return">Come back to Transmit</string>
     <string name="onboarding_pair_connect">Connect</string>
@@ -68,10 +68,10 @@
     <string name="onboarding_sms_title">Make Transmit your texting app</string>
     <string name="onboarding_sms_body">See your texts in %1$s right away.</string>
     <string name="onboarding_sms_rcs_instead">Use RCS with Google Messages instead</string>
-    <!-- Under Continue on step 2, followed by the privacy policy link. Never mention AI in onboarding (owner). -->
-    <string name="onboarding_translation_note">Your texts are translated ·</string>
+    <!-- Step 2's primary button: opens Android's default-SMS-app dialog. -->
+    <string name="onboarding_sms_continue">Continue with SMS</string>
     <!-- The SMS-mode inbox's banner, and Settings' row in SMS mode. -->
-    <string name="rcs_banner">You will miss RCS texts until you enable them</string>
+    <string name="rcs_banner">You will miss RCS group chats until you set up RCS</string>
     <string name="rcs_title">Turn on RCS</string>
     <!-- Step 1 on Turn on RCS, and its button, which opens Google Messages. -->
     <string name="rcs_open_messages">Open Messages</string>

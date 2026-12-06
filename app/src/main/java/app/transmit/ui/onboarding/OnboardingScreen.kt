@@ -284,16 +284,11 @@ private fun LanguageCard(label: String, flag: String, name: String, prominent: B
 }
 
 /**
- * Shows the one-line note "Your texts are translated · Privacy policy" under Continue on "Make Transmit your texting
- * app": tapping Continue is agreeing to it (docs/launch/sms-permissions-declaration.md). On since 2026-12-05. The
- * owner's rule: onboarding's copy never mentions AI; the privacy policy says how translation works.
- */
-private const val SHOW_TRANSLATION_NOTE = true
-
-/**
- * "Make Transmit your texting app": Continue asks Android to make Transmit the default SMS app ([onContinue]); once it
- * is, the screen moves on by itself. The other way is pairing with Google Messages ([onRcs]). [busy] while the free
- * week starts. Play Integrity warms up here, so the free week starts quickly once the role is granted.
+ * "Make Transmit your texting app": "Continue with SMS" asks Android to make Transmit the default SMS app
+ * ([onContinue]); once it is, the screen moves on by itself. The other way is pairing with Google Messages ([onRcs]).
+ * [busy] while the free week starts. Play Integrity warms up here, so the free week starts quickly once the role is
+ * granted. No note under the button (owner, 2026-12-05): the privacy policy, linked from the store listing and
+ * Settings, says how translation works.
  */
 @Composable
 private fun ColumnScope.TextingAppStep(
@@ -317,10 +312,8 @@ private fun ColumnScope.TextingAppStep(
         return
     }
     Button(onClick = onContinue, modifier = Modifier.fillMaxWidth().height(64.dp), shape = RoundedCornerShape(20.dp)) {
-        Text(stringResource(R.string.onboarding_continue), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.onboarding_sms_continue), style = MaterialTheme.typography.titleMedium)
     }
-    // One line under Continue, the privacy policy linked at its end.
-    if (SHOW_TRANSLATION_NOTE) PrivacyNote(stringResource(R.string.onboarding_translation_note), Modifier.fillMaxWidth().padding(top = 12.dp))
     if (onSettings != null) ChooseInSettings(onSettings, Modifier.align(Alignment.CenterHorizontally))
     Spacer(Modifier.height(8.dp))
     TextButton(onClick = onRcs, modifier = Modifier.align(Alignment.CenterHorizontally)) {
