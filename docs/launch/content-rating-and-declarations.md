@@ -21,6 +21,8 @@ Every section on the App content page must be done before a closed or production
 | Unrestricted internet access / web browser | **No** | The only WebView is Google's sign-in page for pairing (`ui/pairing/GoogleSignIn.kt`). Links open in the user's browser. |
 | News, educational content, or a medical app | **No** | |
 
+**Questionnaire redone 2026-12-08:** an empty draft had left Content ratings at "needs attention". It can't be deleted, only finished. The console's Social or Communication questionnaire now also asks about loot boxes, blocking, reporting, chat moderation and invited-friends-only interactions: all **No** (the app has no block, report or moderation feature of its own; SMS mode only respects the phone's block list). Category Social or Communication, Communication, no precise location sharing, digital purchases Yes. The ratings came out the same as Nov 20: ClassInd 14, ESRB Everyone, PEGI Parental guidance, USK 16, IARC/Russia/Korea 12+. Sent for review with the Data safety fix.
+
 Expected result: the lowest age ratings (ESRB Everyone, PEGI 3 or similar), with the interactive elements "Users Interact", "Shares Info" and "In-App Purchases". This is what messaging apps usually get.
 
 ## 2. Target audience and content

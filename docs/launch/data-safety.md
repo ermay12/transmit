@@ -9,6 +9,8 @@ Proposed answers for Play Console → Monitor and improve → Policy and program
 
 **Updated 2026-12-04 for 1.1.0 (SMS mode, branch `sms-mode`), and checked against the 1.1.0 build on 2026-12-05:** the form's answers **don't change**. SMS mode changes where texts come from (Android's message store, as the default SMS app), not what leaves the phone: the AI still gets only message text, labelled "Me" or "Them". Texts go to and from the user's carrier, which isn't the developer collecting them. The reasons below are updated, and App interactions gets SMS mode's new Analytics events. The final check found nothing new leaving the phone: the user's own number (from the SIM, or learned from group MMS) and the SIM labels stay on the device.
 
+**Live form fixed 2026-12-08 (owner's go-ahead):** both Messages types had been live as *shared, not collected* (App functionality), the reverse of this file. They now read as below: collected, not shared, not ephemeral, optional, App functionality. The listing preview shows "No data shared with third parties". Sent for review with the content rating on 2026-12-08.
+
 If the code changes, re-check this file (see [What would change these answers](#what-would-change-these-answers)).
 
 The answers must match the privacy policy (`docs/launch/privacy-policy.md`). Google compares them.
