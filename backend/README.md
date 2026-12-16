@@ -324,9 +324,9 @@ refund with revoke is stored as `refunded`, not `expired` (no migration). Then
 the same expiry and order after the renewal, the Worker takes the item with the
 billed plan (`autoRenewingPlan` with a price: Transmit), in either order, not
 the first listed (no migration). On 2026-11-20 (version `43eccc92`): the
-`/terms` page, linked from `/privacy` and `/` (no migration). **Built 2026-12-16,
-not deployed yet:** the free plan (`/v1/free`) with migration `0007`. Deploy it
-before app 1.2.0 goes out; older apps keep working with it. Not done yet:
+`/terms` page, linked from `/privacy` and `/` (no migration). On
+2026-12-16 (version `147d44a0`): the free plan (`/v1/free`) with migration
+`0007`, for app 1.2.0; older apps keep working with it. Not done yet:
 
 - **No real trial or purchase tested end to end.** That needs a Play-installed
   build (internal testing track) on a Pixel, and a license-tester purchase

@@ -260,10 +260,10 @@ Built on 2026-12-16 on branch `freemium`. The 7-day free week becomes a free pla
 
 **The order matters: the Worker goes first.** Versions before 1.2.0 keep working with the new Worker (`/v1/trial` stays), but 1.2.0 can't turn translation on without `/v1/free`.
 
-1. [ ] **(you)** Read the new section 4 of the terms, and the privacy policy's sections 3, 4 and 6. Both say "Effective December 16, 2026": change it to the day they go live.
-2. [ ] **(Worker)** `npm test`, then `npm run migrate:remote` (migration `0007_free_plan.sql`, which only adds a table), then `npm run deploy`. The policy and terms pages go live with it. Check `/v1/free` answers an empty body with `bad_request`, and that `/privacy` and `/terms` show the free plan. Note the Worker version here.
+1. [x] **(you)** Read the new section 4 of the terms, and the privacy policy's sections 3, 4 and 6. Both went live on 2026-12-16 with your OK, effective that day.
+2. [x] **(Worker)** Done 2026-12-16: 122 tests passed, migration 0007 applied, deployed as version `147d44a0` (before it: `c3261d5e`); `/v1/free` answers, and both pages show the free plan. The step as written: `npm test`, then `npm run migrate:remote` (migration `0007_free_plan.sql`, which only adds a table), then `npm run deploy`. The policy and terms pages go live with it. Check `/v1/free` answers an empty body with `bad_request`, and that `/privacy` and `/terms` show the free plan.
 3. [ ] **(OpenRouter)** The Transmit Customers workspace's $100-a-day budget caps everyone together, subscribers included. If every free user used the whole 50¢, $100 a day would cover 1,400 of them; real use is far lower. Raise it as users grow, and keep the $70 spend alert.
-4. [ ] **(code)** Commit, merge into `main`, set `versionName` 1.2.0, build and tag the bundle.
+4. [ ] **(code)** Committed on `freemium` with `versionName` 1.2.0 (2026-12-16). Still to do, with your OK: merge into `main`, tag the bundle, push.
 5. [ ] **(Play)** Internal testing first, on a real phone, for what the emulator can't show: Play Integrity with `/v1/free`, the update from a build with a free week (used up, and still running), and the notification.
 6. [ ] **(Play)** App access: 1.2.0's text with the key (`content-rating-and-declarations.md`, "For 1.2.0"). Data safety: no answers change (`data-safety.md`). Release notes: `store-listing.md`, 1.2.0. Then production and open testing.
 7. [ ] **(Google Ads)** Check the live ads' text for "free week" or "7 days free", and `~/Downloads/transmit-ads/README.md`, which still has it. The conversion `trial_started` keeps its name and now counts a device's first time on the free plan.
