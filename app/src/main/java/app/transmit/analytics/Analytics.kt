@@ -190,7 +190,8 @@ object Analytics {
     /**
      * Google-account pairing stopped with an error the pairing screen shows. [reason]: a fixed word from
      * [app.transmit.gm.pairingFailureReason], such as "no_phone" or "wrong_emoji". [stage]: "find_phone" before the
-     * emoji showed, "confirm" after it.
+     * emoji showed, "confirm" after it, "sign_in" when Google's page left an incomplete session ("signin_incomplete").
+     * "signin_rejected" also covered "bot_check" and "account_not_allowed" before 1.2.0.
      */
     fun pairingFailed(reason: String, stage: String) = log("pairing_failed", "reason" to reason, "stage" to stage)
 

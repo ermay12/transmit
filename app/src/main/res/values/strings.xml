@@ -111,6 +111,7 @@
     <string name="pair_step_confirm">Google Messages asks you to confirm: tap the emoji Transmit shows</string>
     <string name="pair_sign_in">Sign in with Google</string>
     <string name="pair_sign_in_again">Sign in again</string>
+    <string name="pair_sign_in_incomplete">The Google sign-in didn\'t finish. Sign in again.</string>
     <string name="pair_finding_phone">Finding your phone…</string>
     <string name="pair_tap_emoji">Open Google Messages and tap</string>
     <string name="pair_emoji_explained">Google Messages shows a pairing request with a few emoji. Pick this one to link Transmit.</string>

@@ -77,7 +77,23 @@ fun PairingScreen(bridge: GmBridge, onDone: () -> Unit, onBack: () -> Unit, sign
     var signingIn by rememberSaveable { mutableStateOf(signInFirst) }
     var started by remember { mutableStateOf(false) }
     var cookies by remember { mutableStateOf<Map<String, String>?>(null) }
-    val pairing = state as? BridgeState.Pairing
+    // The next sign-in starts signed out: Google refused the last one, or the user wants another account.
+    var freshSignIn by remember { mutableStateOf(false) }
+    // Google's sign-in page was done but left a session Google would refuse, so it wasn't tried.
+    var signInIncomplete by remember { mutableStateOf(false) }
+    val incompleteText = stringResource(R.string.pair_sign_in_incomplete)
+    val pairing = if (signInIncomplete) {
+        BridgeState.Pairing(google = true, error = incompleteText, signInAgain = true)
+    } else {
+        state as? BridgeState.Pairing
+    }
+    fun signInFresh() {
+        bridge.cancelPairing()
+        cookies = null
+        signInIncomplete = false
+        freshSignIn = true
+        signingIn = true
+    }
     var pairedCounted by remember { mutableStateOf(false) }
     LaunchedEffect(state) {
         if (started && (state is BridgeState.Connecting || state is BridgeState.Connected)) {
@@ -107,8 +123,15 @@ fun PairingScreen(bridge: GmBridge, onDone: () -> Unit, onBack: () -> Unit, sign
                 signingIn = false
                 cookies = c
                 started = true
+                freshSignIn = false
                 bridge.startGooglePairing(c)
             },
+            onIncomplete = {
+                GoogleSignInCookies.clear()
+                signingIn = false
+                signInIncomplete = true
+            },
+            fresh = freshSignIn,
             onBack = { if (signInFirst) onBack() else signingIn = false },
         )
         return
@@ -130,12 +153,7 @@ fun PairingScreen(bridge: GmBridge, onDone: () -> Unit, onBack: () -> Unit, sign
                 onSignIn = { signingIn = true },
                 onRetry = { cookies?.let { started = true; bridge.startGooglePairing(it) } ?: run { signingIn = true } },
                 onDifferentPhone = { cookies?.let { started = true; bridge.startGooglePairing(it, differentPhone = true) } ?: run { signingIn = true } },
-                onOtherAccount = {
-                    bridge.cancelPairing()
-                    GoogleSignInCookies.clear()
-                    cookies = null
-                    signingIn = true
-                },
+                onSignInAgain = ::signInFresh,
             )
             Spacer(Modifier.height(24.dp))
         }
@@ -148,7 +166,7 @@ private fun GoogleStep(
     onSignIn: () -> Unit,
     onRetry: () -> Unit,
     onDifferentPhone: () -> Unit,
-    onOtherAccount: () -> Unit,
+    onSignInAgain: () -> Unit,
 ) {
     val context = LocalContext.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -168,10 +186,14 @@ private fun GoogleStep(
             Spacer(Modifier.height(12.dp))
             Text(pairing.error, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
             Spacer(Modifier.height(20.dp))
-            Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_try_again)) }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onOtherAccount, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.pair_sign_in_again)) }
-            if (pairing.phones > 1) OtherPhones(onDifferentPhone)
+            if (pairing.signInAgain) {
+                Button(onClick = onSignInAgain, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.pair_sign_in_again)) }
+            } else {
+                Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_try_again)) }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = onSignInAgain, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.pair_sign_in_again)) }
+                if (pairing.phones > 1) OtherPhones(onDifferentPhone)
+            }
         }
         pairing.emoji == null -> {
             Spacer(Modifier.height(48.dp))

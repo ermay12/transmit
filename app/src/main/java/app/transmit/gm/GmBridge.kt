@@ -53,6 +53,8 @@ sealed interface BridgeState {
         val emoji: String? = null,
         /** How many phones the Google account is on, once known. Above one, the request may have gone to the wrong phone. */
         val phones: Int = 0,
+        /** With [error]: Google won't take this sign-in, so trying again with it is no use. Only a new one can work. */
+        val signInAgain: Boolean = false,
     ) : BridgeState
     data object Connecting : BridgeState
     data class Connected(
@@ -75,10 +77,31 @@ class NotConnectedException : GmException("Not connected to Google Messages"), T
  */
 internal fun pairingFailureReason(e: Throwable): String = when (e) {
     is PairingException -> e.reason
-    is GmHttpException -> if (e.code == 401 || e.code == 403) "signin_rejected" else "http_${e.code}"
+    is GmHttpException -> when {
+        e.needsBotCheck -> "bot_check"
+        e.accountNotAllowed -> "account_not_allowed"
+        e.code == 401 || e.code == 403 -> "signin_rejected"
+        else -> "http_${e.code}"
+    }
     is PhoneNotRespondingException -> "phone_silent"
     is IOException -> "network"
     else -> "other"
+}
+
+/** What the pairing screen shows for [e]. */
+internal fun pairingFailure(e: Throwable, phones: Int = 0): BridgeState.Pairing {
+    val http = e as? GmHttpException
+    val refused = http != null && (http.code == 401 || http.code == 403)
+    val error = when {
+        http?.needsBotCheck == true ->
+            "Google wants an extra security check for this account, and Transmit can't do it. Open Google Messages, then try again later."
+        http?.accountNotAllowed == true ->
+            "Google doesn't let this account connect to Google Messages. This happens with work, school and supervised accounts."
+        refused -> "Google didn't accept the sign-in. Sign in again."
+        else -> e.message ?: "Pairing failed"
+    }
+    // The bot check has nothing to do with the sign-in, so a new one would only be refused the same way.
+    return BridgeState.Pairing(google = true, error = error, phones = phones, signInAgain = refused && !http.needsBotCheck)
 }
 
 /**
@@ -289,10 +312,10 @@ class GmBridge(
                 Analytics.pairingFailed(pairingFailureReason(e), if (emojiShown) "confirm" else "find_phone")
                 c.close()
                 if (client === c) client = null
-                val reason = (e as? GmHttpException)?.takeIf { it.code == 401 || it.code == 403 }
-                    ?.let { "Google didn't accept the sign-in. Sign in again." }
-                    ?: e.message ?: "Pairing failed"
-                _state.value = BridgeState.Pairing(google = true, error = reason, phones = phones)
+                val failed = pairingFailure(e, phones)
+                // The sign-in page would otherwise hand over the same session again, without asking.
+                if (failed.signInAgain) clearWebSignIn()
+                _state.value = failed
             }
         }
     }

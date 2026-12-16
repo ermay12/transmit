@@ -232,9 +232,28 @@ sealed interface GmEvent {
 }
 
 class GmHttpException(val code: Int, val error: ErrorResponse?) :
-    GmException("HTTP $code${error?.let { ": ${it.type} ${it.message}" }.orEmpty()}") {
+    GmException("HTTP $code${error?.let { ": ${it.type} ${it.message}${tachyonCode(it)?.let { c -> " [$c]" }.orEmpty()}" }.orEmpty()}") {
     /** Bad or revoked credentials, as opposed to a server hiccup. */
     val fatal get() = code == 401 || code == 403 || code == 404 || error?.type == 16L || error?.type == 5L
+
+    /**
+     * Google wants its bot check (BotGuard) with this request, which Messages for Web runs and Transmit doesn't. Since
+     * 2026-12-11 it's asked of some accounts when they sign in to pair. The sign-in itself is fine, so signing in again
+     * doesn't help.
+     */
+    val needsBotCheck get() = error != null && tachyonCode(error) == BOTGUARD_RETRYABLE
+
+    /** Google doesn't let this account use Messages for Web: a work or school account, say, or a supervised one. */
+    val accountNotAllowed get() = !needsBotCheck && error?.type == PERMISSION_DENIED
+
+    private companion object {
+        const val PERMISSION_DENIED = 7L
+        const val BOTGUARD_RETRYABLE = 49L
+        const val TACHYON_ERROR = "type.googleapis.com/google.internal.communications.instantmessaging.v1.TachyonError"
+
+        fun tachyonCode(e: ErrorResponse): Long? =
+            e.class_List.firstOrNull { it.class_ == TACHYON_ERROR && it.hasTachyonError() }?.tachyonError?.code
+    }
 }
 
 class PhoneNotRespondingException : GmException("Your phone isn't responding. Check that it's online."), TransportUnavailable
@@ -1228,21 +1247,11 @@ class GmClient(
         }
     }
 
-    private fun decodeInto(resp: Response, builder: ProtoMessage.Builder) {
-        val bytes = resp.body!!.bytes()
-        when (resp.header("content-type").orEmpty().substringBefore(';').trim().lowercase()) {
-            Gm.PROTOBUF -> builder.mergeFrom(bytes)
-            Gm.PBLITE, "text/plain", "application/json" -> Pblite.fromArray(
-                kotlinx.serialization.json.Json.parseToJsonElement(String(bytes, Charsets.UTF_8)) as kotlinx.serialization.json.JsonArray,
-                builder,
-            )
-            else -> if (bytes.isNotEmpty()) builder.mergeFrom(bytes)
-        }
-    }
+    private fun decodeInto(resp: Response, builder: ProtoMessage.Builder) =
+        decodeInto(resp.header("content-type").orEmpty(), resp.body!!.bytes(), builder)
 
-    private fun parseError(resp: Response): ErrorResponse? = runCatching {
-        ErrorResponse.newBuilder().also { decodeInto(resp, it) }.build().takeIf { it.message.isNotEmpty() }
-    }.getOrNull()
+    private fun parseError(resp: Response): ErrorResponse? =
+        runCatching { resp.body!!.bytes() }.getOrNull()?.let { decodeError(resp.header("content-type").orEmpty(), it) }
 
     private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
         cont.invokeOnCancellation { cancel() }
@@ -1276,6 +1285,30 @@ class GmClient(
         private val GAIA_TTL_MICROS = TimeUnit.SECONDS.toMicros(300)
         private const val PRIVATE_API_CONFIRMATION = "This is an undocumented API. Use or access of undocumented Google APIs without " +
             "express authorization is prohibited per the Google API Terms of Service (https://developers.google.com/terms)."
+
+        private fun decodeInto(contentType: String, bytes: ByteArray, builder: ProtoMessage.Builder) {
+            when (contentType.substringBefore(';').trim().lowercase()) {
+                Gm.PROTOBUF -> builder.mergeFrom(bytes)
+                Gm.PBLITE, "text/plain", "application/json" -> Pblite.fromArray(jsonArray(bytes), builder)
+                else -> if (bytes.isNotEmpty()) builder.mergeFrom(bytes)
+            }
+        }
+
+        private fun jsonArray(bytes: ByteArray) =
+            kotlinx.serialization.json.Json.parseToJsonElement(String(bytes, Charsets.UTF_8)) as kotlinx.serialization.json.JsonArray
+
+        /**
+         * Google's explanation of a failed request, or null if there's none to read. Details of a shape this build doesn't
+         * know are left out, keeping the type and message.
+         */
+        internal fun decodeError(contentType: String, bytes: ByteArray): ErrorResponse? {
+            val full = runCatching { ErrorResponse.newBuilder().also { decodeInto(contentType, bytes, it) }.build() }
+            val error = full.recoverCatching {
+                val basic = kotlinx.serialization.json.JsonArray(jsonArray(bytes).take(2))
+                ErrorResponse.newBuilder().also { Pblite.fromArray(basic, it) }.build()
+            }
+            return error.getOrNull()?.takeIf { it.message.isNotEmpty() }
+        }
 
         fun sapisidHash(sapisid: String, nowSeconds: Long = System.currentTimeMillis() / 1000): String {
             val digest = MessageDigest.getInstance("SHA-1").digest("$nowSeconds $sapisid ${Gm.MESSAGES_ORIGIN}".toByteArray())

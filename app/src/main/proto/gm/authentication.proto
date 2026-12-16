@@ -270,7 +270,11 @@ message ErrorResponse {
 
     message ErrorClass {
         string class = 1;
-        // 2: {1: 1}
+        TachyonError tachyonError = 2;
+    }
+
+    message TachyonError {
+        int64 code = 1;
     }
 }
 
