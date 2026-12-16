@@ -47,7 +47,7 @@ class TranslationManager(
         data class Failed(override val threadId: Long, val error: AiException) : Event
     }
 
-    /** The settings AI calls run with: the managed ones in trial and subscription. */
+    /** The settings AI calls run with: the managed ones on the free plan and subscriptions. */
     private suspend fun aiSettings(): AppSettings = settings.current().forAccess(access.current())
 
     /** Whether any AI can run now; without it, automatic work leaves messages in their original language. */

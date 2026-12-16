@@ -18,7 +18,7 @@ import kotlin.math.ceil
  * instructions so a short text isn't read in the wrong one.
  *
  * Its only zero-data-retention host is Google's Vertex AI with Safety Retention (Google may keep text its classifiers
- * flag, for up to 90 days, for abuse monitoring). For the free week and plans, the Transmit Customers workspace's
+ * flag, for up to 90 days, for abuse monitoring). For the free plan and subscriptions, the Transmit Customers workspace's
  * guardrail must allow this model and Safety Retention for Google models; until it does, calls fail and the phone's
  * voice reads instead.
  */

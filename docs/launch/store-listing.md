@@ -16,6 +16,18 @@ Draft text for Play Console → Grow users → Store presence → **Main store l
 - **[Subscriptions policy](https://support.google.com/googleplay/android-developer/answer/9900533):** disclose "the frequency of your billing cycle, the automatic renewal terms" and how to cancel. The description says plans renew monthly until cancelled, and that the free week doesn't convert to a paid plan.
 - Prices are left out of the text: they differ by country and Play shows them. The plan allowance estimates ("around 3,000 translations a month") were left out too, while they were unapproved. The developer approved them with the rest of the app copy on 2026-11-19 (`docs/product/copy-review.md`), so they can be added if you want them here.
 
+## 1.2.0 (the free plan)
+
+Drafted 2026-12-16, not in Play Console. **No listing change is needed:** the live title, short description, full description and screenshots never mentioned the free week. (Only the [earlier draft](#earlier-draft) below does; it was never used.)
+
+**Release notes** ("What's new", en-US). The first two sentences are the owner's words for the notification; the last keeps the promise in section 12 of the privacy policy:
+
+```text
+Transmit is now free for everyone. No subscription or trial needed anymore. Privacy policy and terms updated.
+```
+
+Play's [metadata policy](https://support.google.com/googleplay/android-developer/answer/9898842) is about titles, icons, screenshots and descriptions, so keep "free" out of those.
+
 ## 1.1.0 (SMS mode)
 
 **Owner's decision (2026-12-05): no listing change for 1.1.0.** The title, short description and full description stay as submitted: the owner considers the current listing ("SMS/RCS text messages") clear enough. The description below is an **unused fallback**: paste it only if Play rejects 1.1.0 for a listing that doesn't describe the SMS function (`sms-permissions-declaration.md`, rejection causes). Why it was drafted: Play asks the listing to describe the SMS function:

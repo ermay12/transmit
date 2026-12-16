@@ -37,24 +37,29 @@ the rows just off screen that the chat and inbox translate ahead (section 3; Tra
 HomeViewModel.kt), and "making it your texting app" in the short version. The app shows no note about translation on
 "Make Transmit your texting app" (owner, 2026-12-05): this page, linked from the store listing and Settings, is where
 the disclosure lives.
+From 1.2.0 (drafted 2026-12-16 on branch freemium): the free plan (a weekly AI allowance, with no end) takes the place of
+the 7-day free week. The short version and sections 1, 3, 4, 5, 6 and 7 changed. The free-plan record and its key are
+deleted after 90 days without use (backend/src/free.ts, cron.ts checkFreePlans; migration 0007); the free-week records of
+earlier versions stay (backend/src/trial.ts), since those versions still call the server. Set the effective date to the
+day this version goes live, with the Worker that has /v1/free and before 1.2.0 reaches Play.
 -->
 
 # Transmit privacy policy
 
-**Effective date:** December 5, 2026
+**Effective date:** December 16, 2026
 
-Transmit is an Android texting app for language learners, with AI translation and a tutor. It can be your phone's texting app ("SMS mode"), or show your Google Messages chats instead ("Google Messages mode"). It's made by Eric Maynard, an individual developer ("I", "me"). This policy explains what Transmit does with your data, in plain language. If anything is unclear, write to me at ermay12@gmail.com. The free week, the plans and the rules for using them are in the [terms of service](https://transmit.ermay12.workers.dev/terms).
+Transmit is an Android texting app for language learners, with AI translation and a tutor. It can be your phone's texting app ("SMS mode"), or show your Google Messages chats instead ("Google Messages mode"). It's made by Eric Maynard, an individual developer ("I", "me"). This policy explains what Transmit does with your data, in plain language. If anything is unclear, write to me at ermay12@gmail.com. The free plan, the paid plans and the rules for using them are in the [terms of service](https://transmit.ermay12.workers.dev/terms).
 
 ## The short version
 
 - Transmit has no accounts, no ads and no crash reporting. I don't sell your data, and it's never used to show you ads.
-- The Google Play version counts the steps of setting it up (such as making it your texting app, pairing with Google Messages and starting the free week) with Google Analytics, so I can see where people get stuck and which of my ads work. Those counts never include your messages, contacts, phone number, email address or Google account.
+- The Google Play version counts the steps of setting it up (such as making it your texting app, pairing with Google Messages and turning on translation) with Google Analytics, so I can see where people get stuck and which of my ads work. Those counts never include your messages, contacts, phone number, email address or Google account.
 - Your chats are stored on your phone. Transmit's server never receives your messages.
 - If you make Transmit your texting app, it reads, saves, sends and receives your SMS and MMS texts on your phone, like any texting app. Your texts travel through your mobile carrier.
 - To translate or explain a message, Transmit sends its text, and a few earlier messages from the same chat, to an AI service:
-  - With the free week or a Transmit plan, that's OpenRouter. Transmit's OpenRouter account only allows model hosts that have a zero-data-retention policy.
+  - With Transmit's own AI (the free plan or a paid one), that's OpenRouter. Transmit's OpenRouter account only allows model hosts that have a zero-data-retention policy.
   - With your own API key, it's the provider you chose, under that provider's terms.
-- Transmit's server keeps a few records to run the free week and subscriptions. They hold hashed or encrypted identifiers, never your name, phone number, email address, IP address or Google account. Subscription records are deleted 90 days after the subscription ends or is refunded.
+- Transmit's server keeps a few records to run the free plan and subscriptions. They hold hashed or encrypted identifiers, never your name, phone number, email address, IP address or Google account. Free-plan records are deleted after 90 days without use, and subscription records 90 days after the subscription ends or is refunded.
 
 ## 1. What stays on your phone
 
@@ -67,7 +72,7 @@ Transmit stores these only on your device:
   - the keys that link Transmit to Google Messages;
   - for Google-account pairing, the Google sign-in cookies that Messages for Web uses;
   - your own AI API keys, if you add any;
-  - the AI key Transmit's server gives you for the free week or a plan;
+  - the AI key Transmit's server gives you for the free plan or a paid one;
   - your Google Play purchase token, if you subscribe.
 - **Your contacts:** with your permission, Transmit reads your contacts to show names and photos, and to let you pick who to text. It doesn't upload your contact list, and it never sends contact names to the AI service (see section 3). In SMS mode, Android gives this permission with the texting-app role.
 - **Your SIM cards (SMS mode):** which SIM each text uses and the SIM's name, so Transmit can show it and send from the right one, and your own phone number (as your SIM reports it, or as it appears in a group text), so a group text never lists you as one of its people.
@@ -108,7 +113,7 @@ When Transmit translates or explains something, it sends the AI service:
 - for context, up to 8 earlier messages from the same chat (each shortened to 400 characters). Each is labelled only "Me" or "Them", or in a group chat "Person 1", "Person 2" and so on. Names and phone numbers from your contacts, your texts or Google Messages are never sent;
 - for **Check my translation**, your draft and, if you wrote one, what you meant in your own language;
 - for **Explain**, the message and its translation;
-- for **Listen**, the text being read aloud, when the AI voice reads it (with the free week, a plan, or your own OpenRouter key). Otherwise your phone's own text-to-speech reads it, and nothing goes to the AI service;
+- for **Listen**, the text being read aloud, when the AI voice reads it (with the free plan, a paid one, or your own OpenRouter key). Otherwise your phone's own text-to-speech reads it, and nothing goes to the AI service;
 - your own language, the language you're practicing, and your level.
 
 Transmit doesn't send the AI service contact names, phone numbers, photos, videos, audio, other attachments, your contact list or your Google account. Message text is sent as written, so a name that someone typed in a message goes with it.
@@ -118,13 +123,13 @@ Transmit doesn't send the AI service contact names, phone numbers, photos, video
 - **Automatically,** if auto-translation is on: as messages arrive, for the newest message of each chat you see in your inbox and a few just above and below (so their previews show translated), for a message someone reacts to (so the reaction's notification quotes it translated), and in a chat, for the messages on screen, newest first, plus a few just above and below so they're ready as you scroll. It's on by default for chats with your contacts, chats with numbers that aren't in your contacts, and your own sent messages. You can turn each one off in **Settings → Translation**, or for one chat in its settings.
 - **When you ask:** when you tap to translate, explain, check or listen to a message.
 - **Never** for messages that contain a verification code. Those are never translated automatically.
-- **Never** without AI. In the Google Play version, the free week starts on its own once you make Transmit your texting app or pair with Google Messages. If it can't start, and you don't subscribe or add your own key, translation stays off. Texting still works.
+- **Never** without AI. In the Google Play version, translation turns on by itself, on the free plan, once you make Transmit your texting app or pair with Google Messages. If it can't, and you don't subscribe or add your own key, translation stays off. Texting still works.
 
 ### Where it goes
 
-**With the free week or a Transmit plan (Transmit, Transmit Plus):** your phone sends the request straight to [OpenRouter](https://openrouter.ai) (OpenRouter, Inc., in the United States). OpenRouter passes it to a host of the model Transmit uses (Google's Gemma 4 31B, and for **Listen**, Google's Gemini 3.8 Flash Lite TTS on Google Cloud's Vertex AI).
+**With the free plan or a paid one (Transmit, Transmit Plus):** your phone sends the request straight to [OpenRouter](https://openrouter.ai) (OpenRouter, Inc., in the United States). OpenRouter passes it to a host of the model Transmit uses (Google's Gemma 4 31B, and for **Listen**, Google's Gemini 3.8 Flash Lite TTS on Google Cloud's Vertex AI).
 
-- The requests use an AI key that Transmit's server created for your free week or plan. OpenRouter doesn't know your name, phone number or Google account.
+- The requests use an AI key that Transmit's server created for your plan. OpenRouter doesn't know your name, phone number or Google account.
 - Transmit's OpenRouter account only allows model hosts with a zero-data-retention policy, which means they don't store prompts or responses after answering. Hosts that keep requests for abuse monitoring are excluded too, with one exception: **Listen**. Google requires abuse monitoring for its own models, so for Listen, Google doesn't keep the text by default, but it may keep text that its safety systems flag, for up to 90 days, only to look into abuse. Google doesn't use it for training.
 - I haven't turned on OpenRouter's optional prompt logging, or OpenRouter's use of inputs and outputs. So under [OpenRouter's data policy](https://openrouter.ai/docs/guides/privacy/data-collection), OpenRouter doesn't store your messages or Transmit's replies, with the two exceptions below.
 - Even with zero data retention, OpenRouter may sample a small number of prompts to sort them into categories for its usage reports and model rankings. It says the categories are stored anonymously and never linked to an account, and that the sorting is done by a model with a zero-data-retention policy.
@@ -150,8 +155,8 @@ OpenRouter facts checked 2026-11-19 against:
   2026, Google requires Safety Retention for Google models served through Vertex. With Safety Retention, Google doesn't
   retain prompts by default, but it may retain prompts that its safety classifiers flag, for up to 90 days, for abuse
   monitoring. Google doesn't use retained prompts for training." Gemini 3.8 Flash Lite TTS's only ZDR endpoint is
-  Google's with safety_retention true (https://openrouter.ai/api/v1/endpoints/zdr). For Listen to work with the free week
-  and plans, the account's privacy setting and the Transmit Customers guardrail must allow Safety Retention for Google
+  Google's with safety_retention true (https://openrouter.ai/api/v1/endpoints/zdr). For Listen to work with the free plan
+  and the paid ones, the account's privacy setting and the Transmit Customers guardrail must allow Safety Retention for Google
   models only (not "All other models"), and the guardrail must allow this model; Gemma then stays on strict ZDR hosts.
 Re-check these pages before publishing and whenever OpenRouter announces a policy change.
 The account settings behind "I haven't turned on" were confirmed by the developer on 2026-11-19: prompt logging (Input &
@@ -164,16 +169,20 @@ AI can make mistakes. Check anything important.
 
 ## 4. Transmit's server
 
-Transmit has a small server (a Cloudflare Worker with a Cloudflare D1 database, at `transmit.ermay12.workers.dev`). It hands out AI keys for the free week and for Google Play subscriptions, and keeps each key's allowance in step with Google Play. It never receives your messages, contacts, phone number, name, email address or Google account.
+Transmit has a small server (a Cloudflare Worker with a Cloudflare D1 database, at `transmit.ermay12.workers.dev`). It hands out AI keys for the free plan and for Google Play subscriptions, and keeps each key's allowance in step with Google Play. It never receives your messages, contacts, phone number, name, email address or Google account.
 
-**When the free week starts** (on its own, once you make Transmit your texting app or pair with Google Messages), the app sends the server:
+**For the free plan,** when translation is turned on (by itself, once you make Transmit your texting app or pair with Google Messages, or when you tap Turn on), the app sends the server:
 
 - your device's Android ID, an identifier Android gives Transmit on your phone;
 - a Google Play Integrity token. The server asks Google to check it, to confirm that this is the real Transmit from Google Play, on a genuine device.
 
-The server stores a keyed hash of the Android ID (never the ID itself), when the free week started and ends, its AI allowance, and the hash of its AI key. It doesn't store the Integrity token or Google's answer. This record is how each device gets one free week.
+The server stores a keyed hash of the Android ID (never the ID itself), when the free plan started, its AI allowance, the hash of its AI key and when that key was made. It doesn't store the Integrity token or Google's answer. This record is how each device gets one weekly allowance. The app sends the same again when it needs a new key: after a reinstall, when a subscription ends, or after a long time without use.
 
-**When you subscribe**, the app sends the server your Google Play purchase token, the plan, and once, your device's Android ID (so the free week's key can be turned off). The server checks the purchase with Google Play and stores:
+The server deletes this record and its AI key once the key hasn't been used for 90 days. If you subscribe, it deletes the key right away and the record 90 days later.
+
+Before version 1.2.0, Transmit had a 7-day free week instead. For each device that started one, the server keeps the same kind of record (the keyed hash, when the week started and ended, and its allowance), so that older versions of the app can't start it twice.
+
+**When you subscribe**, the app sends the server your Google Play purchase token, the plan, and once, your device's Android ID (so the free plan's key can be deleted). The server checks the purchase with Google Play and stores:
 
 - a keyed hash of the purchase token, and the token itself, encrypted, so the server can check the purchase with Google again later;
 - the plan, its state (for example active, cancelled or on hold), when the current period ends, and whether it renews;
@@ -182,32 +191,32 @@ The server stores a keyed hash of the Android ID (never the ID itself), when the
 
 The server deletes this record, and the subscription's AI key, 90 days after the subscription ends or is refunded. A purchase that a plan change replaced (for example, by an upgrade to Transmit Plus) counts as ended on the day of the change; the plan you changed to has a record of its own.
 
-**AI keys.** For each free week or subscription, the server creates an AI key at OpenRouter, sends it to your phone once, and keeps only its hash. It reads how much the key has spent, to set its limit.
+**AI keys.** For each device on the free plan and each subscription, the server creates an AI key at OpenRouter, sends it to your phone once, and keeps only its hash. It reads how much the key has spent and when it was last used, to set its limit and to delete keys nobody uses.
 
-**Network address.** To stop one network from starting many free weeks, the server limits how often each network can call it. It counts calls under a keyed hash of your IP address (for IPv6, of its /64 block) and the date, never under the address itself. The hash changes every day, so one day's counts can't be linked to another's.
+**Network address.** To stop one network from asking for many free plans, the server limits how often each network can call it. It counts calls under a keyed hash of your IP address (for IPv6, of its /64 block) and the date, never under the address itself. The hash changes every day, so one day's counts can't be linked to another's.
 
-- Free-week calls are counted per day in the server's database. Each day's counts are deleted shortly after the day ends (midnight UTC).
+- Free-plan calls are counted per day in the server's database. Each day's counts are deleted shortly after the day ends (midnight UTC).
 - All calls are also counted per minute by Cloudflare's rate limiter, under the same hash, for the current minute only.
 
 **Hosting and logs.** Cloudflare runs the server, so it receives your IP address and other request details to deliver each request, and handles them under [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
 
 - I've turned off Cloudflare's per-request logs for Transmit's server. So the server keeps no record of each request with its IP address, headers or location.
-- The server writes a short log line when something happens, such as "free week started" or "subscription checked". These lines never contain IP addresses, Android IDs, purchase tokens or AI keys, and Cloudflare keeps them for 3 days.
+- The server writes a short log line when something happens, such as "free plan started" or "subscription checked". These lines never contain IP addresses, Android IDs, purchase tokens or AI keys, and Cloudflare keeps them for 3 days.
 - Cloudflare also counts the server's requests, errors and processing time, in totals that don't include IP addresses.
 - When I'm fixing a problem, I can watch requests live, including their IP address. That live view isn't stored.
 
 ## 5. Google Play and Google Analytics
 
 - **Payments:** Google Play handles subscription payments under [Google's Privacy Policy](https://policies.google.com/privacy). I don't receive your card or payment details. Google Play tells me about orders, refunds and subscription states, and shows me order details in its developer console.
-- **Play Integrity:** when the free week starts, Google Play checks the app and the device. Google handles that data under the Google Play Terms of Service.
+- **Play Integrity:** when the app asks for the free plan's key, Google Play checks the app and the device. Google handles that data under the Google Play Terms of Service.
 
 ### Google Analytics
 
-From version 1.0.3, the copy of Transmit from Google Play uses Google Analytics for Firebase, a Google service, to count how people set the app up. I use it to see where new users get stuck, and to measure Transmit's own ads on Google Ads (how many installs, free weeks and subscriptions they lead to). Copies from GitHub never use it.
+From version 1.0.3, the copy of Transmit from Google Play uses Google Analytics for Firebase, a Google service, to count how people set the app up. I use it to see where new users get stuck, and to measure Transmit's own ads on Google Ads (how many installs, new users and subscriptions they lead to). Copies from GitHub never use it.
 
 **What is counted:**
 
-- setup steps: choosing your languages (from version 1.0.6, which languages you picked and your level), opening Google's sign-in page, signing in, seeing the emoji to confirm, pairing with Google Messages, the reason pairing failed as a word such as "no_phone" (from version 1.0.7), starting the free week or the reason it couldn't start, and finishing setup;
+- setup steps: choosing your languages (from version 1.0.6, which languages you picked and your level), opening Google's sign-in page, signing in, seeing the emoji to confirm, pairing with Google Messages, the reason pairing failed as a word such as "no_phone" (from version 1.0.7), turning on translation for the first time or the reason it couldn't be turned on, and finishing setup;
 - from version 1.1.0: asking Android to make Transmit your texting app and whether you agreed, reaching your inbox, Transmit no longer being your texting app, the steps of turning on RCS (tapping the banner, opening Google Messages, coming back, and whether Google Messages became your texting app), and which mode you use (SMS, Google Messages, or neither yet);
 - if you leave Google's sign-in page, the step you left it on, as a word such as "password", and that page's address without the part that can include your email address;
 - from version 1.0.7, a few first times after setup, each counted once: opening one of your chats, seeing a translated message, and sending a message (and whether you wrote it in the language you're practicing), plus opening the demo with its sample chats;
@@ -226,13 +235,14 @@ Google Analytics keeps this data for 14 months, then deletes it. Google handles 
 | --- | --- | --- |
 | Chats, translations, settings, keys | Your phone | Until you unpair (chats and media), clear Transmit's storage, or uninstall |
 | Your texts in SMS mode | Your phone's message store | Until you delete them. They stay if you uninstall Transmit or choose another texting app |
-| Message text sent for translation | OpenRouter and its model hosts (free week and plans) | Not stored after the reply, except as described in section 3 |
+| Message text sent for translation | OpenRouter and its model hosts (free and paid plans) | Not stored after the reply, except as described in section 3 |
 | Message text sent for translation | Your own provider (own key) | Under that provider's terms |
-| Free-week record (hashed Android ID, dates, allowance) | Transmit's server | As long as Transmit's server runs, so each device gets one free week |
-| Free-week AI key | OpenRouter | Deleted when the free week ends |
+| Free-plan record (hashed Android ID, dates, allowance) | Transmit's server | Until its AI key hasn't been used for 90 days, or 90 days after you subscribe, then deleted automatically |
+| Free-plan AI key | OpenRouter | Until it hasn't been used for 90 days, or you subscribe |
+| Free-week record, from versions before 1.2.0 (hashed Android ID, dates, allowance) | Transmit's server | As long as the server supports those versions. Its AI key is deleted when the free week ends |
 | Subscription record | Transmit's server | Until 90 days after the subscription ends or is refunded, then deleted automatically |
 | Subscription AI key | OpenRouter | Turned off when the subscription ends or is refunded, and deleted with the subscription record |
-| Free-week call counts per network (keyed hash) | Transmit's server | Until the day ends (midnight UTC) |
+| Free-plan call counts per network (keyed hash) | Transmit's server | Until the day ends (midnight UTC) |
 | Per-minute call counts per network (keyed hash) | Cloudflare's rate limiter | The current minute |
 | The server's log lines (no IP addresses or identifiers) | Cloudflare | 3 days |
 | Setup steps and app events (Google Play version) | Google Analytics | 14 months |
@@ -245,9 +255,9 @@ Google Analytics keeps this data for 14 months, then deletes it. Google handles 
 - **Stop SMS mode.** Make another app your texting app, in Google Messages or in Android's settings (Default apps). Transmit then stops reading, saving and sending your texts.
 - **Delete data on your phone.** Unpair, clear Transmit's storage, or uninstall. In SMS mode, delete a chat to delete its texts from your phone.
 - **Delete data on Transmit's server.** Subscription records are deleted automatically 90 days after the subscription ends or is refunded. To have yours deleted sooner, email ermay12@gmail.com with your Google Play order number (it starts with "GPA." and is in your Google Play receipt). I'll delete your subscription record and its AI key within 30 days. If the subscription is still active, the app will set it up again the next time it checks, so cancel it in Google Play first if you want it gone for good.
-  - Free-week records can't be matched to you, because they only hold a keyed hash of an identifier on your phone. I keep them to prevent abuse of the free week.
+  - Free-plan and free-week records can't be matched to you, because they only hold a keyed hash of an identifier on your phone. Free-plan records are deleted automatically after 90 days without use.
 
-If you are in the European Economic Area, the United Kingdom or another region with similar laws, you can also ask to access or correct your data, object to how it's used, or complain to your local data protection authority. I handle the data above to provide the app you asked for (translation, the free week, your subscription), and for my legitimate interests in preventing abuse, keeping the service secure, and improving setup and measuring my ads (section 5).
+If you are in the European Economic Area, the United Kingdom or another region with similar laws, you can also ask to access or correct your data, object to how it's used, or complain to your local data protection authority. I handle the data above to provide the app you asked for (translation, the free plan, your subscription), and for my legitimate interests in preventing abuse, keeping the service secure, and improving setup and measuring my ads (section 5).
 
 ## 8. Children
 

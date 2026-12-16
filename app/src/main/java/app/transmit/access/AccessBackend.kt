@@ -4,13 +4,16 @@ import app.transmit.ai.AiClient
 
 /**
  * Transmit's backend and Google Play, as the app needs them: everything that hands out, renews or takes back a
- * managed key. The release implementation talks to the Worker in `backend/API.md` (Play Integrity for the trial,
+ * managed key. The release implementation talks to the Worker in `backend/API.md` (Play Integrity for the free plan,
  * Play Billing for purchases); debug builds can use a fake. Implementations don't touch app state: [AccessManager]
  * stores what they return.
  */
 interface AccessBackend {
-    /** Starts this device's free trial, or re-issues its key after a reinstall during the trial (`POST /v1/trial`). */
-    suspend fun startTrial(): AccessResult
+    /**
+     * The free plan's key for this device (`POST /v1/free`). Each call makes a new key with what's left of the week and
+     * ends the one before, so it's asked for only when the app has none that works.
+     */
+    suspend fun freePlan(): AccessResult
 
     /**
      * Verifies a new Play purchase (or an upgrade) and returns its key (`POST /v1/subscription`).
@@ -57,8 +60,9 @@ sealed interface AllowanceCheck {
     data object UsedUp : AllowanceCheck
 
     /**
-     * 401: the key no longer works. For a trial, it has expired; for a subscription, it was rotated on another
-     * device, or the Worker turned it off (lapse, refund). Told apart by the mode, never by OpenRouter's wording.
+     * 401: the key no longer works. The free plan's was deleted (90 days without use, or another took its place); a
+     * subscription's was rotated on another device, or the Worker turned it off (lapse, refund). Told apart by the
+     * mode, never by OpenRouter's wording.
      */
     data object KeyRejected : AllowanceCheck
 
@@ -70,7 +74,12 @@ sealed interface AllowanceCheck {
 data class PlayPurchase(val productId: String, val purchaseToken: String)
 
 sealed interface Entitlement {
-    data class Trial(val endsAt: Long) : Entitlement
+    /**
+     * The free plan. [keyPending]: its key is still to come from `/v1/free` ([AccessManager.ensureFree]), because the
+     * one stored is a free week's from before 1.2.0 or an ended subscription's, or OpenRouter refused it.
+     * [afterSubscription]: it took over from a subscription that ended, so if it can't start, the user is told that.
+     */
+    data class Free(val keyPending: Boolean = false, val afterSubscription: Boolean = false) : Entitlement
 
     /**
      * [periodEndsAt] is when the paid period ends; with [autoRenewing], it renews (and the allowance resets) then.
@@ -82,7 +91,13 @@ sealed interface Entitlement {
         val periodEndsAt: Long?,
         val autoRenewing: Boolean = true,
         val pendingSwitch: PlanSwitch? = null,
-    ) : Entitlement
+    ) : Entitlement {
+        /**
+         * Renewal turned off and the paid period over: it gives no AI any more, whether or not the Worker has said so
+         * yet. Resubscribing in Play before then keeps it.
+         */
+        fun lapsed(now: Long) = !autoRenewing && periodEndsAt != null && now >= periodEndsAt
+    }
 }
 
 /**
@@ -97,7 +112,7 @@ data class Grant(
     /** A new OpenRouter key, or null when the backend kept the one the app already holds. */
     val key: String?,
     val keyHash: String?,
-    /** AI allowance for the trial, or per billing period. Never shown in dollars. */
+    /** AI allowance per week (the free plan) or billing period. Never shown in dollars. */
     val allowanceUsd: Double,
     /** What's left of it now. */
     val remainingUsd: Double,
@@ -105,7 +120,7 @@ data class Grant(
     val purchaseToken: String? = null,
     /** The Worker's `allowanceRenewed`: this call credited a new Play order (a purchase, an upgrade, a renewal) and raised the key's limit. */
     val allowanceRenewed: Boolean = false,
-    /** The Worker's `restored` on `/v1/trial`: this device's running trial, re-issued after a reinstall, not a new one. */
+    /** The Worker's `restored` on `/v1/free`: this device had the free plan, or a free week before 1.2.0, already. */
     val restored: Boolean = false,
 )
 
@@ -113,14 +128,14 @@ sealed interface AccessResult {
     data class Granted(val grant: Grant) : AccessResult
 
     /** The backend says this subscription gives no AI any more (expired, refunded, canceled before paying). */
-    data class Ended(val reason: EndReason) : AccessResult
+    data object Ended : AccessResult
 
     data class Failed(val error: AccessError) : AccessResult
 }
 
 data class AccessError(
     val code: AccessErrorCode,
-    /** For [AccessErrorCode.TRIALS_FULL] and [AccessErrorCode.BUSY]: when to try again. */
+    /** For [AccessErrorCode.RATE_LIMITED] and [AccessErrorCode.BUSY]: when to try again. */
     val retryAfterMs: Long? = null,
     /** For logs only, never shown. */
     val detail: String? = null,
@@ -130,14 +145,10 @@ data class AccessError(
 
 /** What went wrong, in terms the app shows to the user. */
 enum class AccessErrorCode {
-    /** This device already had its trial (expired, used up, or it subscribed). */
-    TRIAL_ALREADY_USED,
     /** Play Integrity says the device isn't certified (emulator, rooted, unlocked bootloader). */
     DEVICE_NOT_SUPPORTED,
-    /** This copy wasn't installed from Google Play (GitHub APK, debug build), so it can't start a trial or buy. */
+    /** This copy wasn't installed from Google Play (GitHub APK, debug build), so it can't have the free plan or buy. */
     NOT_FROM_PLAY,
-    /** Today's free trials are taken; try tomorrow. */
-    TRIALS_FULL,
     /** Too many calls from this network (`rate_limited`); try again after [AccessError.retryAfterMs]. */
     RATE_LIMITED,
     /** "Restore purchase" found no Transmit subscription on this Google account. */
@@ -169,8 +180,6 @@ enum class AccessErrorCode {
             fun fail(code: AccessErrorCode) =
                 AccessResult.Failed(AccessError(code, retry, listOfNotNull(error, reason, state).joinToString("/"), retryable))
             return when (error) {
-                "trial_already_used" -> fail(TRIAL_ALREADY_USED)
-                "trial_capacity_reached" -> fail(TRIALS_FULL)
                 "integrity_failed" -> when (reason) {
                     "device_integrity" -> fail(DEVICE_NOT_SUPPORTED)
                     "app_not_recognized", "unlicensed" -> fail(NOT_FROM_PLAY)
@@ -181,7 +190,7 @@ enum class AccessErrorCode {
                 "purchase_not_active" -> when (state) {
                     "pending" -> fail(PAYMENT_PENDING)
                     "on_hold", "paused" -> fail(PAYMENT_PROBLEM)
-                    "expired", "canceled_pending", "refunded" -> AccessResult.Ended(EndReason.SUBSCRIPTION_ENDED)
+                    "expired", "canceled_pending", "refunded" -> AccessResult.Ended
                     // "replaced": the caller retries with the newer token; anything else is unexpected.
                     else -> fail(SERVICE)
                 }
@@ -202,17 +211,14 @@ enum class AccessErrorCode {
 
 /** Things to do outside the UI when access changes, such as posting a notification. */
 interface AccessListener {
-    /** Managed access ended while no screen of the app was showing: link to the plans screen. */
-    fun onEndedInBackground(reason: EndReason) {}
+    /**
+     * A subscription ended while no screen of the app was showing, and the free plan couldn't take over: link to the
+     * plans screen.
+     */
+    fun onEndedInBackground() {}
 
     /** Another device took the subscription's key while no screen of the app was showing. */
     fun onInUseElsewhereInBackground() {}
-
-    /** A trial key was stored (a new trial, or one re-issued after a reinstall): time the day-6 reminder. */
-    fun onTrialGranted(endsAt: Long) {}
-
-    /** A subscription key was stored: no trial reminder any more. */
-    fun onSubscriptionGranted() {}
 }
 
 /** What each build type provides for AI access: see `AccessBuild` in the debug and release source sets. */
@@ -220,7 +226,7 @@ data class AccessServices(
     val backend: AccessBackend,
     val allowance: AllowanceSource,
     val store: Storefront,
-    val attestation: TrialAttestation,
+    val attestation: DeviceAttestation,
     /** What answers AI calls made with a managed key in place of OpenRouter: null for OpenRouter (all but debug builds). */
     val managedAi: (key: String) -> AiClient? = { null },
 )

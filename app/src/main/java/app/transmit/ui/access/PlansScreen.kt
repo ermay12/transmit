@@ -95,7 +95,7 @@ class PlansViewModel(private val c: AppContainer) : ViewModel() {
     init {
         // The screen is showing; a notification that led here has done its job.
         c.notifier.cancelPlan()
-        c.trialCheck.warm()
+        c.deviceCheck.warm()
         if (canBuy) viewModelScope.launch {
             offers.value = c.purchases.offers()
             loading.value = false
@@ -222,8 +222,8 @@ fun PlansScreen(vm: PlansViewModel, onBack: () -> Unit, onOwnKey: () -> Unit) {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
             val current = access
-            (current as? AiAccess.Ended)?.let {
-                Text(stringResource(AccessText.ended(it.reason)), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            if (current == AiAccess.Ended) {
+                Text(stringResource(R.string.ended_subscription), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(6.dp))
             }
             if (subscribed?.inUseElsewhere == true) {
@@ -235,8 +235,8 @@ fun PlansScreen(vm: PlansViewModel, onBack: () -> Unit, onOwnKey: () -> Unit) {
                 stringResource(
                     when (current) {
                         is AiAccess.Subscribed -> R.string.plans_headline_subscribed
-                        is AiAccess.Trial -> R.string.plans_headline_trial
-                        is AiAccess.Ended -> R.string.plans_headline_ended
+                        AiAccess.Free -> R.string.plans_headline_free
+                        AiAccess.Ended -> R.string.plans_headline_ended
                         else -> R.string.plans_headline_none
                     },
                 ),
@@ -256,7 +256,8 @@ fun PlansScreen(vm: PlansViewModel, onBack: () -> Unit, onOwnKey: () -> Unit) {
                 return@Column
             }
             if (owned == null) {
-                Text(stringResource(R.string.plans_benefits), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // The one place that says what's free, next to what the plans add.
+                Text(stringResource(if (current == AiAccess.Free) R.string.plans_free_compared else R.string.plans_benefits), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(20.dp))
 

@@ -1,7 +1,7 @@
 # Transmit backend API (v1)
 
 The backend is a Cloudflare Worker. It hands out OpenRouter keys for the free
-trial and for Play subscribers, and keeps each key's spending limit in step with
+plan and for Play subscribers, and keeps each key's spending limit in step with
 Google Play. The phone sends every AI request straight to OpenRouter with the
 key it gets here; no message text ever reaches the Worker.
 
@@ -10,7 +10,7 @@ key it gets here; no message text ever reaches the Worker.
 - **Google Cloud project number** (for `StandardIntegrityManager`): `36162671718`
   (project `transmit-515111`)
 - Requests and responses are JSON (`Content-Type: application/json`), UTF-8.
-- There is no login. A trial is tied to the device (ANDROID_ID + Play
+- There is no login. The free plan is tied to the device (ANDROID_ID + Play
   Integrity); a subscription is tied to its Play purchase token.
 - Allow about 30 s per call: the Worker calls Google and OpenRouter in turn.
 
@@ -18,7 +18,8 @@ key it gets here; no message text ever reaches the Worker.
 
 | Method and path | Purpose |
 | --- | --- |
-| `POST /v1/trial` | Start the free trial on this device, or re-issue its key after a reinstall during the trial |
+| `POST /v1/free` | Give this device its key for the free plan, or a new one after a reinstall, a subscription or a long time away |
+| `POST /v1/trial` | App versions before 1.2.0 only: start the 7-day free week, or re-issue its key after a reinstall ([below](#post-v1trial)) |
 | `POST /v1/subscription` | Verify a Play subscription and return or refresh its key: after a purchase, an upgrade, a switch to Transmit, a restore, daily, and when the allowance runs low |
 | `GET /v1/health` | Liveness check, returns `{"ok": true}` |
 | `GET /v1/health/jobs` | For the outside watchdog, not the app: 200 when both scheduled jobs ran lately, else 503 |
@@ -35,7 +36,7 @@ Every error has the same shape, and the app should branch on `error`, not on
 the HTTP status:
 
 ```json
-{ "error": "trial_already_used", "message": "This device has already used its free trial." }
+{ "error": "busy", "message": "A request for this device is already in progress." }
 ```
 
 Some errors add fields (`reason`, `state`, `retryAfterSeconds`, `service`),
@@ -44,14 +45,14 @@ listed below. `message` is English text for logs, not for users.
 | `error` | HTTP | Meaning | What the app does |
 | --- | --- | --- | --- |
 | `bad_request` | 400 | Missing or malformed field | Bug in the app; log it |
-| `integrity_failed` | 403 | The Play Integrity check failed; `reason` says why (below) | "Free trial needs the app installed from Google Play" (or "this device can't start a trial"); offer Subscribe or BYOK |
-| `trial_already_used` | 409 | This device already had a trial (expired, used up, or converted to a subscription) | "This device has already used its free trial"; offer Subscribe or BYOK |
-| `trial_capacity_reached` | 429 | Today's trial quota is used up; `retryAfterSeconds` = seconds to the next UTC midnight (also in the `Retry-After` header) | "Free trials are full today, try again tomorrow"; offer Subscribe or BYOK |
+| `integrity_failed` | 403 | The Play Integrity check failed; `reason` says why (below) | "Translation needs Transmit installed from Google Play" (or "Translation on this device needs a subscription"); offer Subscribe or BYOK |
+| `trial_already_used` | 409 | `/v1/trial` only: this device already had a free week | (versions before 1.2.0) |
+| `trial_capacity_reached` | 429 | `/v1/trial` only: today's free weeks are all taken | (versions before 1.2.0) |
 | `purchase_invalid` | 400 | Google doesn't know the token, or it's not a Transmit subscription; `reason` below | Don't retry with that token |
 | `purchase_not_active` | 402 | The purchase exists but gives no AI right now; `state` below | `pending`: wait for Play's purchase update. `on_hold`, `paused`: "Fix your payment in Google Play" + Manage subscription. `expired`, `canceled_pending`, `refunded`: ENDED. `replaced`: call again with the newer purchase token from `queryPurchasesAsync` (the key keeps working meanwhile; see [Switch to Transmit](#app-flows)) |
-| `busy` | 409 | Another call for the same device or purchase is in progress | Retry after 2–5 s (for `/v1/trial`, see [Concurrent calls](#concurrent-calls)) |
+| `busy` | 409 | Another call for the same device or purchase is in progress | Retry after 2–5 s (for `/v1/free`, see [Concurrent calls](#concurrent-calls)) |
 | `key_mismatch` | 409 | `/v1/subscription` with `"rotate": false`: the `keyHash` sent is missing or isn't this purchase's current key, so the key is in use on another device. Nothing was changed | Background call: stop and keep the app's state. In the foreground: "Your subscription is in use on another device. Use it here?" On yes, call again without `rotate` |
-| `rate_limited` | 429 | Too many calls from this network; `retryAfterSeconds` = seconds to wait (also in the `Retry-After` header). See [Rate limits](#rate-limits) | Wait `retryAfterSeconds`, then retry once; don't retry in a loop. For a trial: "Too many attempts from this network, try again later"; offer Subscribe or BYOK |
+| `rate_limited` | 429 | Too many calls from this network; `retryAfterSeconds` = seconds to wait (also in the `Retry-After` header). See [Rate limits](#rate-limits) | Wait `retryAfterSeconds`, then retry once; don't retry in a loop. For `/v1/free`: "Too many attempts from this network, try again later"; offer Subscribe or BYOK |
 | `upstream_error` | 502 | Google or OpenRouter failed; `service` is `google` or `openrouter` | Retry with backoff; nothing was charged or lost |
 | `not_found` | 404 | Unknown path | |
 | `method_not_allowed` | 405 | Wrong HTTP method for the path | Bug in the app |
@@ -69,7 +70,7 @@ listed below. `message` is English text for logs, not for users.
 | `unlicensed` | `appLicensingVerdict` isn't `LICENSED` (not installed from Play, or no Play account on the device) |
 | `device_integrity` | `deviceRecognitionVerdict` lacks `MEETS_DEVICE_INTEGRITY` (emulator, rooted, unlocked bootloader) |
 
-On `token_expired`, request a fresh Integrity token and call `/v1/trial` once
+On `token_expired`, request a fresh Integrity token and call `/v1/free` once
 more. If the retry gets `token_expired` again, the phone's clock is probably
 wrong: handle it like the other `integrity_failed` reasons.
 
@@ -77,7 +78,7 @@ wrong: handle it like the other `integrity_failed` reasons.
 `unknown_product` (not `transmit_monthly` or `transmit_plus`),
 `product_mismatch` (the `productId` you sent differs from Google's).
 
-## POST /v1/trial
+## POST /v1/free
 
 Request:
 
@@ -99,7 +100,8 @@ Request:
 requestHash = lowercase hex( SHA-256( UTF-8( "transmit-trial-v1:" + androidId ) ) )
 ```
 
-That is 64 hex characters. Kotlin:
+The prefix says "trial" because the free week used it first; it's only a label,
+the same for `/v1/free` and `/v1/trial`. That is 64 hex characters. Kotlin:
 
 ```kotlin
 val requestHash = MessageDigest.getInstance("SHA-256")
@@ -109,13 +111,13 @@ val requestHash = MessageDigest.getInstance("SHA-256")
 val manager = IntegrityManagerFactory.createStandard(context)
 val provider = manager.prepareIntegrityToken(
     PrepareIntegrityTokenRequest.builder().setCloudProjectNumber(36162671718L).build()
-).await()                       // can be prepared ahead of time, e.g. when step 3 opens
+).await()                       // can be prepared ahead of time, e.g. while onboarding is open
 val token = provider.request(
     StandardIntegrityTokenRequest.builder().setRequestHash(requestHash).build()
 ).await().token()
 ```
 
-Request the token right before calling `/v1/trial`: the Worker rejects tokens
+Request the token right before calling `/v1/free`: the Worker rejects tokens
 older than 10 minutes. Integrity only passes on a build installed from a Play
 track on a real, certified phone; the emulator and GitHub APKs get
 `integrity_failed`.
@@ -124,40 +126,48 @@ Response `200`:
 
 ```json
 {
-  "kind": "trial",
+  "kind": "free",
   "key": "sk-or-v1-…",
   "keyHash": "f01d52606dc8f0a8303a7b5cc3fa07109c2e346cec7c0a16b40de462992ce943",
   "allowanceUsd": 0.5,
   "remainingUsd": 0.5,
-  "expiresAt": "2026-11-25T19:30:00Z",
+  "resetsAt": "2026-12-21T00:00:00Z",
   "restored": false
 }
 ```
 
 - `key` is the OpenRouter key. Store it (encrypted) with `keyHash`; the Worker
-  can't show it again.
-- `expiresAt`: the key stops working then (OpenRouter returns 401 "API key
-  expired"). Day 6 reminder = `expiresAt` − 24 h.
-- `restored: true` means this device already had a trial that is still running
-  (for example after a reinstall). The old key is deleted and the new one keeps
-  the same `expiresAt` and only what was left of the allowance
-  (`remainingUsd`, which can be below `allowanceUsd`).
-- One trial per device: once it has expired, been used up, or the device has
-  subscribed, the answer is `trial_already_used`.
+  can't show it again. The key has no end date: ask once, then keep it.
+- `allowanceUsd` is the allowance per week. OpenRouter itself sets the key's
+  usage for the week back to zero every Monday at 00:00 UTC; nobody has to call
+  anything. `resetsAt` is the next time that happens.
+- `remainingUsd` is what's left of this week. It's below `allowanceUsd` when the
+  device already used some of it: a device has one key at a time, and a new one
+  (after a reinstall, say) takes what was left on the old one, which is deleted.
+  It can be `0`: the key then starts working on Monday.
+- `restored: true` means this isn't the device's first time: it had the free plan
+  before, or a free week on a version before 1.2.0.
+- Every device can have it, whatever it had before: a free week that ended, or a
+  subscription that did. While it has a subscription there's no free key
+  (`/v1/subscription` deletes it, see `androidId` there); call `/v1/free` again
+  when the subscription has ended.
+- A key that isn't used for 90 days is deleted with everything the Worker knows
+  about the device's free plan. OpenRouter then answers 401; call `/v1/free`
+  again. (If the device also had a free week, its hash stays in `trials`.)
 
-Errors: `bad_request`, `integrity_failed`, `trial_already_used`,
-`trial_capacity_reached`, `busy`, `rate_limited`, `upstream_error`.
+Errors: `bad_request`, `integrity_failed`, `busy`, `rate_limited`,
+`upstream_error`.
 
 ### Concurrent calls
 
-The Worker handles one `/v1/trial` call per `androidId` at a time. While one is
+The Worker handles one `/v1/free` (or `/v1/trial`) call per `androidId` at a time. While one is
 in progress, another call with the same `androidId` gets, right away:
 
 ```
 HTTP/1.1 409 Conflict
 Content-Type: application/json; charset=utf-8
 
-{ "error": "busy", "message": "A trial request for this device is already in progress." }
+{ "error": "busy", "message": "A request for this device is already in progress." }
 ```
 
 - No other fields and no `Retry-After` header.
@@ -166,10 +176,17 @@ Content-Type: application/json; charset=utf-8
   Only `bad_request` and `rate_limited` come before `busy`.
 - A call holds the device for at most 30 s, even if it dies halfway.
 - Wait 2–5 s and retry with a fresh Integrity token. The retry gets this
-  device's normal answer. If the first call started the trial, the retry gets
-  `200` with `restored: true` and a **new** key, and the first call's key is
-  deleted. So keep only the key from the latest `200`. Better still, never send
-  two `/v1/trial` calls at once.
+  device's normal answer: if the first call made a key, the retry gets `200` with
+  `restored: true` and a **new** key, and the first call's key is deleted. So keep
+  only the key from the latest `200`. Better still, never send two calls at once.
+
+## POST /v1/trial
+
+For app versions before 1.2.0, which know only the 7-day free week. Same request
+as `/v1/free`. The answer has `"kind": "trial"` and `expiresAt` (7 days after the
+start, when the key stops working) instead of `resetsAt`. One free week per
+device: after it, the answer is `trial_already_used`. A device that updates calls
+`/v1/free`, which deletes the free week's key.
 
 ## POST /v1/subscription
 
@@ -200,9 +217,9 @@ Request:
   - If it's missing or doesn't match (fresh install, restore, cleared data, or a
     second device), the Worker **rotates**: it deletes the old key and returns a
     new one in `key`. The old key stops working at once.
-  - Never send the trial key's hash here; it never matches.
+  - Never send the free key's hash here; it never matches.
 - `androidId` (optional): send it on the first call after a purchase. If this
-  device has a trial key, the Worker deletes it (no carry-over); the
+  device has a free key, the Worker deletes it (no carry-over); the
   subscription key replaces it.
 - `rotate` (optional, `true` or `false`, default `true`): `false` means "never
   take the key from another device". Where the Worker would rotate (a missing
@@ -305,8 +322,8 @@ nothing and uses no Google check.
 
 | Endpoint | Limit | `retryAfterSeconds` |
 | --- | --- | --- |
-| `POST /v1/trial` | 10 calls per minute | `60` |
-| `POST /v1/trial` | 30 calls per UTC day (well-formed calls only) | seconds to the next UTC midnight |
+| `POST /v1/free` and `/v1/trial`, together | 10 calls per minute | `60` |
+| `POST /v1/free` and `/v1/trial`, together | 30 calls per UTC day (well-formed calls only) | seconds to the next UTC midnight |
 | `POST /v1/subscription` | 30 calls per minute | `60` |
 
 The per-minute counts are kept per Cloudflare location and are approximate.
@@ -321,13 +338,15 @@ The app shows "percent of this period's AI used" from two numbers:
 percentUsed = 1 − limit_remaining / allowanceUsd
 ```
 
-- `allowanceUsd` comes from the last `/v1/trial` or `/v1/subscription` response.
+- `allowanceUsd` comes from the last `/v1/free` or `/v1/subscription` response.
 - `limit_remaining` comes from `GET https://openrouter.ai/api/v1/key` with the
   managed key (or `remainingUsd` from the last Worker response).
 
 This formula stays right across renewals, upgrades and key rotations, because
 the Worker always sets the key's limit to "spent so far + what's left of this
-period".
+period". On the free plan, OpenRouter resets `limit_remaining` to the full
+allowance each Monday at 00:00 UTC. The free plan's numbers aren't shown to users
+before a week is used up.
 
 OpenRouter books spending about 3 minutes late, so `limit_remaining` lags. For
 the "used up" check after each AI call, also add up each response's `usage.cost`
@@ -337,28 +356,35 @@ OpenRouter errors with the managed key:
 
 | OpenRouter response | Meaning |
 | --- | --- |
-| 403 with `"Key limit exceeded"` | This period's allowance is used up |
-| 401 `"API key expired."` | Trial key past `expiresAt` |
-| 401 otherwise, e.g. `"User not found."` (key deleted or disabled) | Key rotated on another device, or the subscription lapsed or was refunded: call `/v1/subscription` (or show ENDED for a trial) |
+| 403 with `"Key limit exceeded"` | This period's allowance is used up (for a free key, until Monday 00:00 UTC) |
+| 401 `"API key expired."` | A free week's key (versions before 1.2.0) past `expiresAt`: call `/v1/free` |
+| 401 otherwise, e.g. `"User not found."` (key deleted or disabled) | Key rotated on another device, or the subscription lapsed or was refunded: call `/v1/subscription`. For a free key, deleted after 90 days without use: call `/v1/free` |
 | 404 `"Model blocked by guardrail"` | The app asked for a model other than `google/gemma-4-31b-it` |
 | other 4xx/5xx | Service problem, not "allowance used up"; show the message in its original language and retry later |
 
 ## App flows
 
-**Start the trial** (onboarding step 3, or "Start free trial" on the plan card)
+**Turn translation on** (by itself at the end of onboarding, or "Turn on" where
+translation is off)
 
 1. Read ANDROID_ID, compute `requestHash`, get a standard Integrity token.
-2. `POST /v1/trial`. On `200`, save `key`, `keyHash`, `allowanceUsd`,
-   `expiresAt`, and set the mode to TRIAL. Schedule the day-6 notification.
-3. On `integrity_failed`, `trial_already_used` or `trial_capacity_reached`, show
-   the matching plain-language reason and offer Subscribe or BYOK. On
-   `integrity_failed` with `reason: "token_expired"`, first retry once with a
-   fresh token. On `busy`, see [Concurrent calls](#concurrent-calls); on
+2. `POST /v1/free`. On `200`, save `key`, `keyHash`, `allowanceUsd` and
+   `remainingUsd`, and set the mode to FREE.
+3. On `integrity_failed`, show the matching plain-language reason and offer the
+   Play version, Subscribe or BYOK. With `reason: "token_expired"`, first retry once
+   with a fresh token. On `busy`, see [Concurrent calls](#concurrent-calls); on
    `rate_limited`, wait `retryAfterSeconds`.
 
-**Trial runs out** (401 expired, 403 key limit, or the local tally reaches the
-allowance): set ENDED and show the paywall (a notification if in the
-background).
+**A week's AI is used up** on the free plan (403 key limit, or the local tally
+reaches the allowance): check once with `GET /api/v1/key`, then say "You've used this week's
+translations" and when they start again (the next Monday, 00:00 UTC, as a local
+date), with the plans as a way to get more. Nothing has to be called on Monday.
+
+**A free key is refused** (401), the app has none (the update from a free week), or
+a subscription has ended: `POST /v1/free` in the background and run the call again
+with the new key. On a network problem, try again later, at most every 5 minutes.
+Only if the device can't have the free plan (`integrity_failed`) is translation
+off: ENDED after a subscription, else as if never turned on.
 
 **Subscribe** (from the paywall)
 
@@ -368,7 +394,7 @@ background).
    `POST /v1/subscription {purchaseToken, productId, androidId}`. For `PENDING`,
    wait for the next update.
 3. On `200`, save `key`/`keyHash`, `allowanceUsd`, `periodEndsAt`, and set the
-   mode to SUBSCRIBED. Drop the trial key.
+   mode to SUBSCRIBED. Drop the free key.
 4. On `upstream_error` or a network failure, retry with backoff, and again on
    the next app start (find the purchase with `queryPurchasesAsync`).
 

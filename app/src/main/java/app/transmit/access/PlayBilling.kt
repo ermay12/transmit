@@ -92,7 +92,7 @@ class PlayBilling(context: Context, override val available: Boolean) : Storefron
         }
         val picked = found.mapNotNull { pd ->
             val tier = Tier.fromProductId(pd.productId) ?: return@mapNotNull null
-            // The base plan itself (no offer id); Transmit has no trial or intro offers on Play.
+            // The base plan itself (no offer id); Transmit has no trials or intro offers on Play.
             val offer = pd.subscriptionOfferDetails.orEmpty().firstOrNull { it.basePlanId == BASE_PLAN && it.offerId == null }
                 ?: return@mapNotNull null
             val price = offer.pricingPhases.pricingPhaseList.lastOrNull()?.formattedPrice ?: return@mapNotNull null

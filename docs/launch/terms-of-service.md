@@ -1,6 +1,6 @@
 <!--
 Drafting note (2026-11-20): this is a plain-language draft, not legal advice. The developer should review it, ideally
-with a lawyer, before relying on it, and in particular sections 4 (free week), 5 (subscriptions), 12 (ending the
+with a lawyer, before relying on it, and in particular sections 4 (the free plan), 5 (subscriptions), 12 (ending the
 service), 13 (disclaimers) and 14 (limitation of liability).
 The Worker serves this file at https://transmit.ermay12.workers.dev/terms, rendered like the privacy policy
 (backend/README.md, "Policy pages"). Comments like this one don't show on the page; a new [BRACKETED] placeholder would
@@ -11,11 +11,14 @@ don't repeat it. When these terms change, set a new effective date.
 From 1.1.0 (drafted 2026-12-04 on branch sms-mode; deployed with the privacy policy on 2026-12-05, effective December 5,
 2026): SMS mode, where Transmit is the default SMS app. The short version and section 2 changed, so they no longer say
 Google Messages always stays the texting app. Section 6 names Listen, which uses the allowance too (since 1.0.5).
+From 1.2.0 (drafted 2026-12-16 on branch freemium): the free plan takes the place of the 7-day free week. The short
+version and sections 1, 4, 5, 6, 10, 11 and 12 changed. Set the effective date to the day it goes live, with the privacy
+policy.
 -->
 
 # Transmit terms of service
 
-**Effective date:** December 5, 2026
+**Effective date:** December 16, 2026
 
 These terms are the agreement between you and me, Eric Maynard, for using Transmit. Please read them. If anything is unclear, write to me at ermay12@gmail.com. How Transmit handles your data is in the [privacy policy](https://transmit.ermay12.workers.dev/privacy).
 
@@ -23,16 +26,16 @@ These terms are the agreement between you and me, Eric Maynard, for using Transm
 
 - Transmit can be your phone's texting app, or work with Google Messages the way Messages for Web does. It isn't made by Google, and a change on Google's side can stop the Google Messages connection working.
 - You must be 18 or older to use it.
-- The free week is one per device and needs no card. It doesn't turn into a paid plan.
+- Transmit is free to use, with a weekly AI allowance. It needs no card, and it never turns into a paid plan by itself.
 - Plans are billed by Google Play every month until you cancel in Google Play.
 - AI can be wrong. Check what you send.
-- Don't abuse the free week, Transmit's server or its AI keys.
+- Don't abuse the free plan, Transmit's server or its AI keys.
 
 ## 1. Who provides Transmit
 
 Transmit is made by Eric Maynard, an individual developer in the United States ("I", "me"). My address is in section 17.
 
-In these terms, "Transmit" is the Android app. "Transmit's service" is the free week, the Transmit and Transmit Plus plans, and Transmit's server, which gives out their AI access. By installing or using Transmit, you agree to these terms. If you don't agree, don't use it.
+In these terms, "Transmit" is the Android app. "Transmit's service" is the free plan, the Transmit and Transmit Plus plans, and Transmit's server, which gives out their AI access. By installing or using Transmit, you agree to these terms. If you don't agree, don't use it.
 
 ## 2. What Transmit is
 
@@ -47,14 +50,14 @@ Transmit is an Android texting app for language learners, with AI translation an
 
 You must be 18 or older, and able to agree to these terms where you live.
 
-## 4. The free week
+## 4. The free plan
 
-- With Transmit installed from Google Play, you can try translation and the tutor free for 7 days.
-- There's one free week per device. It needs no card, and it doesn't turn into a paid subscription.
-- It comes with a limited AI allowance. It ends after 7 days or when that allowance is used up, whichever comes first.
-- If you subscribe during the free week, the free week ends and your plan starts.
-- To start it, Google Play checks that the app is the real Transmit from Google Play, on a genuine device. Some devices don't pass, and the number of new free weeks each day is limited.
-- I may change the free-week offer, or stop offering it, at any time. That doesn't end a free week you've already started, except for abuse (section 12).
+- With Transmit installed from Google Play, translation and the tutor are free, up to an AI allowance each week. There's no end date. It needs no card, and it never turns into a paid subscription by itself.
+- There's one free plan per device. The allowance starts over every Monday at 00:00 UTC, and what you don't use doesn't roll over. The app's "around 300 translations a week" is an estimate, not a promise (section 6).
+- When a week's allowance is used up, translation and the tutor pause until the next week, unless you subscribe. Texting keeps working, and the original messages always show.
+- If you subscribe, your plan takes the place of the free plan. When the subscription ends, the free plan comes back.
+- To turn it on, Google Play checks that the app is the real Transmit from Google Play, on a genuine device. Some devices don't pass.
+- I may change the free plan, its allowance included, or stop offering it. If I stop offering it, I'll say so in the app's release notes.
 
 ## 5. Subscriptions
 
@@ -71,7 +74,7 @@ There are two monthly plans: **Transmit** and **Transmit Plus**. Transmit Plus h
 
 ## 6. The monthly AI allowance
 
-- Each plan includes an AI allowance for each billing period. Translations, Check my translation, Explain, Listen, pinyin and romaji all use it.
+- Each paid plan includes an AI allowance for each billing period. Translations, Check my translation, Explain, Listen, pinyin and romaji all use it.
 - The amount shown in the app, such as "around 3,000 translations a month", is an estimate, not a promise. How far the allowance goes depends on how long the messages are and which features you use.
 - The allowance resets at the start of each billing period, when your plan renews. Unused allowance doesn't roll over to the next period.
 - When it's used up, AI pauses until it resets, unless you upgrade. Texting keeps working, and the original messages always show.
@@ -100,13 +103,13 @@ Translations, corrections, explanations, pinyin and romaji come from AI models. 
 
 ## 10. Acceptable use
 
-These rules are about Transmit's service: the free week, the plans and Transmit's server. Don't:
+These rules are about Transmit's service: the free plan, the paid plans and Transmit's server. Don't:
 
-- try to get more than one free week per device, for example by changing the device's identifiers or faking Google Play's device check;
+- try to get more than one free allowance per device, for example by changing the device's identifiers or faking Google Play's device check;
 - call Transmit's server other than through the Transmit app, overload it, or get around its limits;
 - extract the AI key that Transmit's server gives your phone, or use it outside Transmit;
 - use Transmit's AI for anything other than Transmit's features, or to create illegal or harmful content;
-- resell, rent or share the free week, a plan or its AI access;
+- resell, rent or share the free plan, a paid plan or its AI access;
 - use Transmit's service to harm others or to break the law.
 
 ## 11. Open source
@@ -114,12 +117,12 @@ These rules are about Transmit's service: the free week, the plans and Transmit'
 Transmit's code is open source under the GNU Affero General Public License v3 (AGPL-3.0), at [github.com/ermay12/transmit](https://github.com/ermay12/transmit).
 
 - These terms cover Transmit's service and your subscriptions. They don't limit your rights under the AGPL to use, study, change and share the code. The license governs those.
-- A copy of Transmit you build yourself, or install from outside Google Play, works with your own AI key. The free week and the plans need Transmit installed from Google Play.
+- A copy of Transmit you build yourself, or install from outside Google Play, works with your own AI key. The free plan and the paid plans need Transmit installed from Google Play.
 
 ## 12. Ending or suspending
 
 - **You** can stop at any time: cancel your plan in Google Play, and uninstall Transmit.
-- **I** can suspend or end your free week or your plan's AI access, or block your device from Transmit's server, if you break these terms, or when that's needed to protect the service or other people.
+- **I** can suspend or end your free or paid plan's AI access, or block your device from Transmit's server, if you break these terms, or when that's needed to protect the service or other people.
 - If I stop running Transmit's service, I'll cancel plan renewals so you aren't charged for months I can't provide, and say so in the app's release notes.
 
 ## 13. No warranties

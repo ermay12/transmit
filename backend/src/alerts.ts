@@ -4,8 +4,8 @@
 //
 // What it checks:
 //   - OpenRouter: the balance, today's spend, and a working zero-data-retention host for the model
-//     the Transmit Customers workspace allows (without one, the free week and plans can't translate);
-//   - D1: the daily free-week cap, today's /v1/trial calls (Play Integrity's 10,000 a day), purchases
+//     the Transmit Customers workspace allows (without one, the free plan and the paid ones can't translate);
+//   - D1: the daily free-week cap, today's /v1/free and /v1/trial calls (Play Integrity's 10,000 a day), purchases
 //     still unacknowledged after a day (Google refunds them after 3), and when the main job last ran;
 //   - errors counted as they happen (recordEvent): internal errors, failing calls to Google or
 //     OpenRouter, and job runs with failed steps.
@@ -14,8 +14,8 @@
 // resolved. Error alerts go out at most every 6 hours, with everything counted since the last one.
 // Emails carry counts and error messages only: no keys, tokens, device IDs or IP addresses.
 //
-// Each run also sends customer news, in an email of its own, when something happened: free weeks
-// started, converted or ended, and new subscribers, plan changes, renewals, cancellations, payment
+// Each run also sends customer news, in an email of its own, when something happened: new
+// free users, free weeks from older app versions, and new subscribers, plan changes, renewals, cancellations, payment
 // problems, refunds and endings (customers.ts). With the problems email, at most 48 emails a day,
 // inside Resend's free 100.
 
@@ -101,7 +101,7 @@ interface AlertState {
   usageAtDayStart?: number;
   /** Runs in a row that couldn't read OpenRouter. */
   openrouterFailures?: number;
-  /** Free weeks started, converted or ended up to this time were in a customer email (customers.ts). */
+  /** Free plans and free weeks started, converted or ended up to this time were in a customer email (customers.ts). */
   customersThrough?: number;
 }
 
@@ -194,7 +194,7 @@ export async function runAlerts(env: Env, deps: Deps): Promise<AlertReport> {
   const db = env.DB;
   const day = utcDay(now);
   const thisHour = hourOf(now);
-  // Customer news covers free weeks up to here, from the last customer email (customersThrough).
+  // Customer news covers free plans and free weeks up to here, from the last customer email (customersThrough).
   const customersTo = now - TRIAL_LAG_MS;
 
   const [stateRows, sentRows, eventRows, unackedRows, trialRows, callRows, ...customerRows] = await db.batch([
@@ -244,7 +244,7 @@ export async function runAlerts(env: Env, deps: Deps): Promise<AlertReport> {
   if (balance !== undefined && balance < cfg.minCreditsUsd) {
     add(
       "credits_low",
-      `The balance is ${usd(balance)} (alert below ${usd(cfg.minCreditsUsd)}). At $0, the free week and both plans stop translating.`,
+      `The balance is ${usd(balance)} (alert below ${usd(cfg.minCreditsUsd)}). At $0, the free plan and both paid plans stop translating.`,
       "Add credits, or turn on auto top-up: https://openrouter.ai/settings/credits",
     );
   }
@@ -265,7 +265,7 @@ export async function runAlerts(env: Env, deps: Deps): Promise<AlertReport> {
   if (zdr && zdr.up === 0) {
     add(
       "model_unavailable",
-      `OpenRouter lists ${plural(zdr.listed, "zero-data-retention host")} for ${cfg.model}, and none is up. The free week and plans translate only through these hosts.`,
+      `OpenRouter lists ${plural(zdr.listed, "zero-data-retention host")} for ${cfg.model}, and none is up. The free plan and the paid ones translate only through these hosts.`,
       `Check https://openrouter.ai/${cfg.model}/providers. If it lasts, allow another model in the Transmit Customers workspace's guardrail, and in the app.`,
     );
   }
@@ -279,7 +279,7 @@ export async function runAlerts(env: Env, deps: Deps): Promise<AlertReport> {
   if (trialCalls >= cfg.integrityChecks) {
     add(
       "integrity_high",
-      `${trialCalls} free-week requests today (UTC), and each can use a Play Integrity check. Google allows 10,000 a day; past that, new free weeks fail.`,
+      `${trialCalls} free-plan requests today (UTC), and each can use a Play Integrity check. Google allows 10,000 a day; past that, new users can't translate until the next day.`,
       "Look for abuse in the Worker's logs, or ask Google for more quota (Play Console → Test and release → App integrity).",
     );
   }
@@ -313,7 +313,7 @@ export async function runAlerts(env: Env, deps: Deps): Promise<AlertReport> {
     } else if (kind === "upstream_error") {
       add(
         kind,
-        `${plural(total, "failed call")} ${since}, ${peak} in the worst hour. The latest: ${latest}. Free weeks and purchases can't be checked while it lasts.`,
+        `${plural(total, "failed call")} ${since}, ${peak} in the worst hour. The latest: ${latest}. New users and purchases can't be checked while it lasts.`,
         "Check https://status.openrouter.ai and https://status.cloud.google.com, then the Worker's logs.",
       );
     } else {
@@ -335,8 +335,8 @@ export async function runAlerts(env: Env, deps: Deps): Promise<AlertReport> {
   const status = [
     balance !== undefined ? `OpenRouter balance ${usd(balance)}` : "OpenRouter balance unknown",
     spendToday !== undefined ? `spend today ${usd(spendToday)}` : undefined,
-    `free weeks today ${trialDay?.trials ?? 0} (${usd(trialDay?.granted_usd ?? 0)} of ${usd(config.trialDailyBudgetUsd)})`,
-    `free-week requests today ${trialCalls}`,
+    `free-plan requests today ${trialCalls}`,
+    trialDay?.trials ? `free weeks started today on older app versions ${trialDay.trials}` : undefined,
     zdr ? `${cfg.model} hosts up: ${zdr.up} of ${zdr.listed}` : undefined,
     jobRun !== undefined ? `main job last ran ${when(jobRun)}` : undefined,
   ].filter(Boolean).join("; ");
@@ -381,7 +381,7 @@ export async function runAlerts(env: Env, deps: Deps): Promise<AlertReport> {
 
   // Customer news, in its own email. Marked only once sent (or with nothing to send), like the alerts.
   const customersFrom = Math.min(state.customersThrough ?? customersTo, customersTo);
-  const news = customerNews(db, customerRows, { now, from: customersFrom, to: customersTo, trialsToday: trialDay?.trials ?? 0 });
+  const news = customerNews(db, customerRows, { now, from: customersFrom, to: customersTo });
   report.customers = { lines: news.lines, emailed: false, subject: news.subject };
   if (news.lines) report.customers.emailed = await sendEmail(deps.fetch, cfg, news.subject!, news.text!);
   if (!news.lines || report.customers.emailed) {

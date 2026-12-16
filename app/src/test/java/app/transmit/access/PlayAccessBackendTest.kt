@@ -42,30 +42,30 @@ class PlayAccessBackendTest {
     private fun sent(): JsonObject = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
     private fun JsonObject.s(k: String) = this[k]?.jsonPrimitive?.content
 
-    private val trialOk = """{"kind":"trial","key":"sk-or-v1-t","keyHash":"th","allowanceUsd":0.5,"remainingUsd":0.5,"expiresAt":"2026-11-25T19:30:00Z","restored":false}"""
+    private val freeOk = """{"kind":"free","key":"sk-or-v1-f","keyHash":"fh","allowanceUsd":0.5,"remainingUsd":0.5,"resetsAt":"2026-12-21T00:00:00Z","restored":false}"""
     private fun subOk(product: String = "transmit_monthly", key: String? = null) =
         """{"kind":"subscription","productId":"$product","state":"active",${key?.let { "\"key\":\"$it\"," } ?: ""}"keyHash":"sh","newKey":${key != null},"allowanceUsd":4.5,"remainingUsd":4.5,"periodEndsAt":"2026-12-18T19:30:00Z","autoRenewing":true}"""
 
     @Test
     fun theRequestHashBindsAndroidIdAsApiMdSays() {
-        assertEquals("abef3ce8ef9b46415cdb18f7df04ddd97a1f12e4cbf32efebc1ea31fda1417fd", TrialAttestation.requestHash("9774d56d682e549c"))
+        assertEquals("abef3ce8ef9b46415cdb18f7df04ddd97a1f12e4cbf32efebc1ea31fda1417fd", DeviceAttestation.requestHash("9774d56d682e549c"))
     }
 
     @Test
-    fun aCopyNotFromPlayCantStartATrialAndTheWorkerIsntAsked() = runBlocking {
+    fun aCopyNotFromPlayCantHaveTheFreePlanAndTheWorkerIsntAsked() = runBlocking {
         store.available = false
-        assertEquals(AccessErrorCode.NOT_FROM_PLAY, (backend().startTrial() as AccessResult.Failed).error.code)
+        assertEquals(AccessErrorCode.NOT_FROM_PLAY, (backend().freePlan() as AccessResult.Failed).error.code)
         assertEquals(AccessErrorCode.NOT_FROM_PLAY, (backend().restore(null) as AccessResult.Failed).error.code)
         assertEquals(0, server.requestCount)
         assertTrue(attestation.hashes.isEmpty())
     }
 
     @Test
-    fun aTrialSendsAndroidIdWithATokenForItsHash() = runBlocking {
-        reply(200, trialOk)
-        val g = (backend().startTrial() as AccessResult.Granted).grant
-        assertEquals("sk-or-v1-t", g.key)
-        assertEquals(listOf(TrialAttestation.requestHash("9774d56d682e549c")), attestation.hashes)
+    fun theFreePlanSendsAndroidIdWithATokenForItsHash() = runBlocking {
+        reply(200, freeOk)
+        val g = (backend().freePlan() as AccessResult.Granted).grant
+        assertEquals("sk-or-v1-f", g.key)
+        assertEquals(listOf(DeviceAttestation.requestHash("9774d56d682e549c")), attestation.hashes)
         val body = sent()
         assertEquals("9774d56d682e549c", body.s("androidId"))
         assertEquals("token-1", body.s("integrityToken"))
@@ -74,37 +74,37 @@ class PlayAccessBackendTest {
     @Test
     fun aStaleIntegrityTokenGetsOneFreshTry() = runBlocking {
         reply(403, """{"error":"integrity_failed","reason":"token_expired"}""")
-        reply(200, trialOk)
-        assertTrue(backend().startTrial() is AccessResult.Granted)
+        reply(200, freeOk)
+        assertTrue(backend().freePlan() is AccessResult.Granted)
         assertEquals("token-1", sent().s("integrityToken"))
         assertEquals("token-2", sent().s("integrityToken"))
 
         // Only once: a second stale answer is a service problem.
         reply(403, """{"error":"integrity_failed","reason":"token_expired"}""")
         reply(403, """{"error":"integrity_failed","reason":"token_expired"}""")
-        assertEquals(AccessErrorCode.SERVICE, (backend().startTrial() as AccessResult.Failed).error.code)
+        assertEquals(AccessErrorCode.SERVICE, (backend().freePlan() as AccessResult.Failed).error.code)
         assertEquals(4, server.requestCount)
     }
 
     @Test
-    fun aBusyTrialIsAskedAgainWithAFreshToken() = runBlocking {
-        reply(409, """{"error":"busy","message":"A trial request for this device is already in progress."}""")
-        reply(200, trialOk)
-        assertTrue(backend().startTrial() is AccessResult.Granted)
+    fun aBusyDeviceIsAskedAgainWithAFreshToken() = runBlocking {
+        reply(409, """{"error":"busy","message":"A request for this device is already in progress."}""")
+        reply(200, freeOk)
+        assertTrue(backend().freePlan() is AccessResult.Granted)
         assertEquals(listOf(3_000L), pauses)
         assertEquals("token-1", sent().s("integrityToken"))
         assertEquals("token-2", sent().s("integrityToken"))
 
         // Not forever.
         repeat(3) { reply(409, """{"error":"busy"}""") }
-        assertEquals(AccessErrorCode.BUSY, (backend().startTrial() as AccessResult.Failed).error.code)
+        assertEquals(AccessErrorCode.BUSY, (backend().freePlan() as AccessResult.Failed).error.code)
         assertEquals(5, server.requestCount)
     }
 
     @Test
-    fun aRateLimitedTrialIsntRetriedInALoop() = runBlocking {
+    fun aRateLimitedCallIsntRetriedInALoop() = runBlocking {
         reply(429, """{"error":"rate_limited","retryAfterSeconds":60}""")
-        val e = (backend().startTrial() as AccessResult.Failed).error
+        val e = (backend().freePlan() as AccessResult.Failed).error
         assertEquals(AccessErrorCode.RATE_LIMITED, e.code)
         assertEquals(60_000L, e.retryAfterMs)
         assertEquals(1, server.requestCount)
@@ -114,7 +114,7 @@ class PlayAccessBackendTest {
     @Test
     fun noIntegrityTokenSaysWhy() = runBlocking {
         attestation.failWith = AccessError(AccessErrorCode.DEVICE_NOT_SUPPORTED)
-        assertEquals(AccessErrorCode.DEVICE_NOT_SUPPORTED, (backend().startTrial() as AccessResult.Failed).error.code)
+        assertEquals(AccessErrorCode.DEVICE_NOT_SUPPORTED, (backend().freePlan() as AccessResult.Failed).error.code)
         assertEquals(0, server.requestCount)
     }
 
@@ -338,7 +338,7 @@ class PlayAccessBackendTest {
         override suspend fun launch(activity: Activity, tier: Tier, plan: PurchasePlan) = LaunchResult.UNAVAILABLE
     }
 
-    private class FakeAttestation : TrialAttestation {
+    private class FakeAttestation : DeviceAttestation {
         val hashes = mutableListOf<String>()
         var failWith: AccessError? = null
         override suspend fun token(requestHash: String): String {

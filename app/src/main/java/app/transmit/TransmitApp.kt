@@ -27,7 +27,6 @@ import app.transmit.access.AccessStore
 import app.transmit.access.AccessWork
 import app.transmit.access.PlayAccessBackend
 import app.transmit.analytics.Analytics
-import app.transmit.access.EndReason
 import app.transmit.access.PlanRefresher
 import app.transmit.access.PurchaseQueue
 import app.transmit.access.Purchases
@@ -153,7 +152,7 @@ class AppContainer(val context: Context) {
     )
 
     private val accessServices = AccessBuild.services(context, secrets, scope)
-    /** Where AI comes from: trial, subscription, the user's own key, or none. */
+    /** Where AI comes from: the free plan, a subscription, the user's own key, or none. */
     val access = AccessManager(
         store = AccessStore(context.accessDataStore) { ProviderType.entries.any { secrets.has(it.secretName) } },
         vault = secrets,
@@ -175,8 +174,8 @@ class AppContainer(val context: Context) {
      * purchase flow that sent nothing to the Worker asks when it returns.
      */
     val planRefresh: PlanRefresher = PlanRefresher.forPlan(scope, purchases, access)
-    /** Play Integrity for the trial; warmed when a screen that can start it opens. */
-    val trialCheck = accessServices.attestation
+    /** Play Integrity for the free plan; warmed when a screen that can turn it on opens. */
+    val deviceCheck = accessServices.attestation
     val ai = AiService(settings, secrets, accessServices.managedAi)
     /**
      * SMS mode's inbox, sending and receiving: the phone's own SMS/MMS, while Transmit is the default SMS app. Made on
@@ -283,21 +282,30 @@ class AppContainer(val context: Context) {
             },
         )
         access.listener = object : AccessListener {
-            override fun onEndedInBackground(reason: EndReason) = notifier.notifyAccessEnded(reason, purchases.available)
+            override fun onEndedInBackground() = notifier.notifySubscriptionEnded(purchases.available)
             override fun onInUseElsewhereInBackground() = notifier.notifyInUseElsewhere()
-            override fun onTrialGranted(endsAt: Long) = AccessWork.scheduleTrialReminder(context, endsAt)
-            override fun onSubscriptionGranted() = AccessWork.cancelTrialReminder(context)
         }
         access.start()
+    }
+
+    /**
+     * The first run after an update from before the free plan (1.2.0), and until the user has been told: what the free
+     * week left behind goes, and [FreeNewsWorker] takes it from there.
+     */
+    suspend fun announceFreePlan() {
+        if (!access.freeNewsDue()) return
+        notifier.cancelPlan()
+        AccessWork.cancelOldReminder(context)
+        AccessWork.scheduleFreeNews(context)
     }
 
     @Volatile private var accessCheckedAt = 0L
 
     /**
      * Each time the app's screen comes back (MainActivity resumed), the same whether it's from the launcher, Recents,
-     * a notification or another app: a trial or subscription that ended meanwhile (OpenRouter refuses a key the Worker
-     * turned off; a trial past its end resolves as ended), OpenRouter's figure for the allowance, and purchases still
-     * to be delivered. Not while Play's purchase sheet is open or its token is on its way: that answer is the plan. The
+     * a notification or another app: the free plan's key if it's still to come, a subscription that ended meanwhile
+     * (OpenRouter refuses a key the Worker turned off), OpenRouter's figure for the allowance, and purchases still to be
+     * delivered. Not while Play's purchase sheet is open or its token is on its way: that answer is the plan. The
      * Worker itself is asked daily, near the limit and after the paid period's end ([AccessManager.watchPeriodEnd]).
      */
     fun checkAccess() {
@@ -337,6 +345,7 @@ class TransmitApp : Application(), Configuration.Provider, SingletonImageLoader.
         container.shortcuts.start(container.scope)
         BridgeService.start(this)
         AccessWork.scheduleDailyRefresh(this)
+        container.scope.launch { container.announceFreePlan() }
         // Coming back is checked in MainActivity.onResume (container.checkAccess); while a screen of the app shows,
         // the end of the paid period is watched for, so a lapse or a renewal shows without leaving the app.
         val process = ProcessLifecycleOwner.get()

@@ -1,13 +1,15 @@
-// Customer news for the developer: free weeks and subscriptions, in one email per run of the hourly
+// Customer news for the developer: free users and subscriptions, in one email per run of the hourly
 // alert job (alerts.ts), sent only when something happened. Nothing in the trial or purchase code
 // takes part:
 //   - a purchase is compared with what the last email said about it (subscriptions.notified, a
 //     FINGERPRINT of its product, state, order, pending switch and refunded orders), so every state
 //     the scheduled job or the app recorded is reported once, however it got there;
-//   - free weeks are found by their timestamps since the last email (customersThrough in the alert
+//   - free plans and free weeks are found by their timestamps since the last email (customersThrough in the alert
 //     job's state), read TRIAL_LAG_MS late so a request still in flight isn't skipped.
 // Changes inside one hour fold into one: a purchase canceled and turned back on within the hour
 // shows no change. Emails name plans, states and times only: no keys, tokens, order IDs or device IDs.
+
+import { utcDay } from "./db";
 
 /** SQL for what an email says about a purchase. Product and order IDs never contain "|". */
 export const FINGERPRINT =
@@ -23,13 +25,14 @@ const PLANS: Record<string, string> = { transmit_monthly: "Transmit", transmit_p
 const plan = (productId: string) => PLANS[productId] ?? productId;
 
 type Kind =
-  | "new" | "trial_started" | "refunded" | "payment_problem" | "plan_change" | "resubscribed" | "canceled" | "ended"
-  | "trial_converted" | "trial_ended" | "renewed" | "switch_scheduled" | "switch_done" | "switch_canceled"
+  | "new" | "free_started" | "trial_started" | "refunded" | "payment_problem" | "plan_change" | "resubscribed" | "canceled" | "ended"
+  | "free_converted" | "trial_converted" | "free_moved" | "trial_ended" | "renewed" | "switch_scheduled" | "switch_done" | "switch_canceled"
   | "uncanceled" | "payment_fixed" | "paused" | "other";
 
 /** Subject wording, in the subject's order. */
 const KINDS: Record<Kind, [string, string]> = {
   new: ["new subscriber", "new subscribers"],
+  free_started: ["new free user", "new free users"],
   trial_started: ["free week started", "free weeks started"],
   refunded: ["refund", "refunds"],
   payment_problem: ["payment problem", "payment problems"],
@@ -37,7 +40,9 @@ const KINDS: Record<Kind, [string, string]> = {
   resubscribed: ["returning subscriber", "returning subscribers"],
   canceled: ["cancellation", "cancellations"],
   ended: ["subscription ended", "subscriptions ended"],
+  free_converted: ["free user subscribed", "free users subscribed"],
   trial_converted: ["free week converted", "free weeks converted"],
+  free_moved: ["earlier user on the free plan", "earlier users on the free plan"],
   trial_ended: ["free week ended", "free weeks ended"],
   renewed: ["renewal", "renewals"],
   switch_scheduled: ["plan switch scheduled", "plan switches scheduled"],
@@ -80,8 +85,15 @@ interface TrialTimes {
   ended_at: number | null;
 }
 
+interface FreeTimes {
+  created_at: number;
+  converted_at: number | null;
+  /** 1: the device had a free week before. */
+  moved: number;
+}
+
 /**
- * The reads, for the alert job's first batch: free-week events after the stored customersThrough (none
+ * The reads, for the alert job's first batch: free-plan and free-week events after the stored customersThrough (none
  * stored: none, the first run starts the count) up to `to`, and counts at `now`.
  */
 export function customerReads(db: D1Database, now: number, to: number): D1PreparedStatement[] {
@@ -101,7 +113,15 @@ export function customerReads(db: D1Database, now: number, to: number): D1Prepar
         `WITH w AS (SELECT MIN(COALESCE((SELECT json_extract(value, '$.customersThrough') FROM job_state WHERE name = 'alerts'), ?1), ?1) AS f)
          SELECT created_at, converted_at, ended_at FROM trials, w
          WHERE (created_at > w.f AND created_at <= ?1) OR (converted_at > w.f AND converted_at <= ?1)
-           OR (ended_at > w.f AND ended_at <= ?1 AND converted_at IS NULL)`,
+           OR (ended_at > w.f AND ended_at <= ?1 AND converted_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM free_plans f WHERE f.device_hash = trials.device_hash))`,
+      )
+      .bind(to),
+    db
+      .prepare(
+        `WITH w AS (SELECT MIN(COALESCE((SELECT json_extract(value, '$.customersThrough') FROM job_state WHERE name = 'alerts'), ?1), ?1) AS f)
+         SELECT created_at, converted_at, EXISTS (SELECT 1 FROM trials t WHERE t.device_hash = free_plans.device_hash) AS moved FROM free_plans, w
+         WHERE (created_at > w.f AND created_at <= ?1) OR (converted_at > w.f AND converted_at <= ?1)`,
       )
       .bind(to),
     db
@@ -111,7 +131,13 @@ export function customerReads(db: D1Database, now: number, to: number): D1Prepar
          GROUP BY product_id, test_purchase`,
       )
       .bind(now),
-    db.prepare("SELECT COUNT(*) AS n FROM trials WHERE key_hash IS NOT NULL AND converted_at IS NULL AND expires_at > ?1").bind(now),
+    db
+      .prepare(
+        `SELECT (SELECT COUNT(*) FROM trials WHERE key_hash IS NOT NULL AND converted_at IS NULL AND expires_at > ?1) AS trials,
+           (SELECT COUNT(*) FROM free_plans WHERE key_hash IS NOT NULL) AS free,
+           (SELECT COUNT(*) FROM free_plans WHERE created_at >= ?2) AS free_today`,
+      )
+      .bind(now, Date.parse(utcDay(now))),
   ];
 }
 
@@ -125,8 +151,8 @@ export interface CustomerNews {
 }
 
 /** Reads the results of customerReads() (in order) into the email. */
-export function customerNews(db: D1Database, results: D1Result[], o: { now: number; from: number; to: number; trialsToday: number }): CustomerNews {
-  const [changes, preds, trials, paying, running] = results as [D1Result, D1Result, D1Result, D1Result, D1Result];
+export function customerNews(db: D1Database, results: D1Result[], o: { now: number; from: number; to: number }): CustomerNews {
+  const [changes, preds, trials, free, paying, running] = results as [D1Result, D1Result, D1Result, D1Result, D1Result, D1Result];
   const predecessors = new Map((preds.results as unknown as Predecessor[]).map((p) => [p.replaced_by, p]));
   const lines: Line[] = [];
   const marks: D1PreparedStatement[] = [];
@@ -141,13 +167,20 @@ export function customerNews(db: D1Database, results: D1Result[], o: { now: numb
     if (inWindow(t.converted_at)) lines.push({ at: t.converted_at, kind: "trial_converted", text: "A free week turned into a subscription.", test: false });
     else if (inWindow(t.ended_at)) lines.push({ at: t.ended_at, kind: "trial_ended", text: "A free week ended without a subscription.", test: false });
   }
+  for (const f of free.results as unknown as FreeTimes[]) {
+    if (inWindow(f.created_at)) {
+      if (f.moved) lines.push({ at: f.created_at, kind: "free_moved", text: "Someone from an earlier free week is on the free plan now.", test: false });
+      else lines.push({ at: f.created_at, kind: "free_started", text: "A new free user.", test: false });
+    }
+    if (inWindow(f.converted_at)) lines.push({ at: f.converted_at, kind: "free_converted", text: "A free user subscribed.", test: false });
+  }
   if (lines.length === 0) return { lines: 0, marks };
   lines.sort((a, b) => a.at - b.at);
 
   const body = [`Transmit customers, ${when(o.now)}`, ""];
   for (const l of lines.slice(0, MAX_LINES)) body.push(`- ${when(l.at)}: ${l.test ? "[test] " : ""}${l.text}`);
   if (lines.length > MAX_LINES) body.push(`- …and ${lines.length - MAX_LINES} more.`);
-  body.push("", `Now: ${status(paying.results as unknown as { product_id: string; test_purchase: number; n: number }[], Number((running.results[0] as { n: number }).n), o.trialsToday)}`);
+  body.push("", `Now: ${status(paying.results as unknown as { product_id: string; test_purchase: number; n: number }[], running.results[0] as unknown as FreeCounts)}`);
   body.push(
     "",
     "--",
@@ -226,16 +259,23 @@ function label(state: string): string {
   return ({ on_hold: "on hold", grace: "grace period", canceled: "auto-renew off", canceled_pending: "pending purchase canceled" } as Record<string, string>)[state] ?? state;
 }
 
-function status(paying: { product_id: string; test_purchase: number; n: number }[], running: number, trialsToday: number): string {
+interface FreeCounts {
+  /** Free weeks still running, on app versions before 1.2.0. */
+  trials: number;
+  free: number;
+  free_today: number;
+}
+
+function status(paying: { product_id: string; test_purchase: number; n: number }[], counts: FreeCounts): string {
   const real = paying.filter((p) => p.test_purchase !== 1);
   const tests = paying.filter((p) => p.test_purchase === 1).reduce((n, p) => n + p.n, 0);
   const total = real.reduce((n, p) => n + p.n, 0);
   const byPlan = real.sort((a, b) => a.product_id.localeCompare(b.product_id)).map((p) => `${plan(p.product_id)} ${p.n}`).join(", ");
   return [
     `${plural(total, "paying subscriber")}${total ? ` (${byPlan})` : ""}${tests ? `, plus ${plural(tests, "test purchase")}` : ""}`,
-    `${plural(running, "free week")} running`,
-    `${plural(trialsToday, "free week")} started today (UTC).`,
-  ].join("; ");
+    `${plural(counts.free, "free user")} (${counts.free_today} new today, UTC)`,
+    ...(counts.trials ? [`${plural(counts.trials, "free week")} still running on an older app version`] : []),
+  ].join("; ") + ".";
 }
 
 function subject(lines: Line[]): string {

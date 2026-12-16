@@ -91,9 +91,9 @@ class AutoTranslateSelectionTest {
     }
 
     @Test
-    fun theFreeWeekSubscriptionAndOwnKeyAllCoverTheSameMessages() {
+    fun theFreePlanSubscriptionAndOwnKeyAllCoverTheSameMessages() {
         val own = AppSettings()
-        val all = listOf(AiAccess.Trial(endsAt = Long.MAX_VALUE), AiAccess.Subscribed(app.transmit.access.Tier.STANDARD, renewsAt = null), AiAccess.Byok)
+        val all = listOf(AiAccess.Free, AiAccess.Subscribed(app.transmit.access.Tier.STANDARD, renewsAt = null), AiAccess.Byok)
         val onScreen = (80 downTo 60).map { "g$it" }
         for (a in all) assertEquals(requested(own, long, onScreen), requested(own.forAccess(a), long, onScreen))
         assertEquals(31, requested(own, long, onScreen).size)

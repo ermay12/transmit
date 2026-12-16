@@ -73,8 +73,8 @@ enum class Delivery { DONE, RETRY, USE_NEWER_TOKEN }
 class WorkerApi(private val http: OkHttpClient = defaultHttp(), baseUrl: String = BASE_URL) {
     private val base = baseUrl.trimEnd('/')
 
-    suspend fun trial(androidId: String, integrityToken: String): WorkerReply = post(
-        "/v1/trial",
+    suspend fun free(androidId: String, integrityToken: String): WorkerReply = post(
+        "/v1/free",
         buildJsonObject {
             put("androidId", androidId)
             put("integrityToken", integrityToken)
@@ -133,13 +133,12 @@ class WorkerApi(private val http: OkHttpClient = defaultHttp(), baseUrl: String 
             )
         }
 
-        /** A `/v1/trial` 200. */
-        fun trialGrant(b: JsonObject): Grant? {
-            val expiresAt = instant(b["expiresAt"].str()) ?: return null
+        /** A `/v1/free` 200. Its `resetsAt` is always the next Monday at 00:00 UTC, which [FreeWeek] works out. */
+        fun freeGrant(b: JsonObject): Grant? {
             val allowance = b["allowanceUsd"].num() ?: return null
             val key = b["key"].str()?.takeIf { it.isNotBlank() } ?: return null
             return Grant(
-                Entitlement.Trial(expiresAt), key, b["keyHash"].str(), allowance, b["remainingUsd"].num() ?: allowance,
+                Entitlement.Free(), key, b["keyHash"].str(), allowance, b["remainingUsd"].num() ?: allowance,
                 restored = b["restored"].bool() ?: false,
             )
         }

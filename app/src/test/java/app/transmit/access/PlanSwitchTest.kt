@@ -244,8 +244,8 @@ class PlanSwitchTest {
         assertEquals("sk-or-v1-new", access.managedKey())
     }
 
-    private object NoAttestation : TrialAttestation {
-        override suspend fun token(requestHash: String) = error("no trial here")
+    private object NoAttestation : DeviceAttestation {
+        override suspend fun token(requestHash: String) = error("no free plan here")
     }
 
     private class SheetStore : Storefront {

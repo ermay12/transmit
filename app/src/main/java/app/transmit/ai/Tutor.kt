@@ -177,30 +177,29 @@ class Tutor(
         maxTokens: Int,
         fast: Boolean = false,
     ): Pair<String, CallCost> {
-        val mode = access.current()
+        val mode = access.ready()
         val s = settings.forAccess(mode)
         AiGate.check(mode, overrideBudget, { access.allowanceUsedUp() }, { budget.status(threadId, s) })?.let { throw AiBlockedException(it) }
         val managed = mode.isManaged
         val model = s.model(slot)
             ?: throw AiException("Choose a ${if (slot == ModelSlot.TRANSLATE) "translation" else "tutor"} model in Settings.", AiException.Kind.NO_MODEL)
-        val client = if (managed) {
-            ai.managedClient(access.managedKey() ?: throw AiException("No managed key.", AiException.Kind.NO_KEY))
-        } else {
-            ai.client(s.provider, s)
-        }
+        val key = if (managed) access.managedKey() else null
+        val client = if (managed) managedClient(key) else ai.client(s.provider, s)
         val via = client.takeIf { managed }
         val request = CompletionRequest(model, system, prompt, maxTokens, effortFor(s, slot, model, via), fast)
         val result = try {
             client.complete(request)
         } catch (e: AiException) {
             if (!managed) throw e
-            access.onManagedError(e)?.let { throw AiBlockedException(it) }
-            // A 403 the Worker answered with a renewal or a higher limit: the same call once more, so it's never seen.
-            if (e.kind != AiException.Kind.KEY_LIMIT) throw e
+            access.onManagedError(e, key)?.let { throw AiBlockedException(it) }
+            // A 403 the Worker answered with a renewal or a higher limit, or another key in place of one that's gone:
+            // the same call once more, so it's never seen.
+            val now = access.managedKey()
+            if (e.kind != AiException.Kind.KEY_LIMIT && now == key) throw e
             try {
-                client.complete(request)
+                managedClient(now).complete(request)
             } catch (again: AiException) {
-                access.onManagedError(again)?.let { throw AiBlockedException(it) }
+                access.onManagedError(again, now)?.let { throw AiBlockedException(it) }
                 throw again
             }
         }
@@ -218,4 +217,6 @@ class Tutor(
         if (managed) access.afterManagedCall()
         return result.text to callCost
     }
+
+    private fun managedClient(key: String?) = ai.managedClient(key ?: throw AiException("No managed key.", AiException.Kind.NO_KEY))
 }

@@ -15,27 +15,36 @@ enum class Tier(val productId: String, val label: String) {
     }
 }
 
-enum class EndReason {
-    /** The trial's seven days are over. */
-    TRIAL_EXPIRED,
-    /** The trial's AI allowance is spent. */
-    TRIAL_USED_UP,
-    /** The subscription lapsed, was refunded, or its key was turned off. */
-    SUBSCRIPTION_ENDED,
-    ;
+/**
+ * The free plan's week. Its allowance starts over each Monday at 00:00 UTC, when OpenRouter resets the key's weekly
+ * limit by itself (`backend/API.md`).
+ */
+object FreeWeek {
+    private const val DAY_MS = 86_400_000L
+    private const val WEEK_MS = 7 * DAY_MS
+    /** 1970-01-05, the first Monday after the epoch (a Thursday). */
+    private const val FIRST_MONDAY = 4 * DAY_MS
 
-    val wasTrial get() = this != SUBSCRIPTION_ENDED
+    /** When the week [now] is in began. */
+    fun start(now: Long): Long = now - Math.floorMod(now - FIRST_MONDAY, WEEK_MS)
+
+    /** When the next one begins. */
+    fun next(now: Long): Long = start(now) + WEEK_MS
 }
 
 /**
  * Where the app's AI comes from: the one source of truth for what AI the user can use and what they see of it.
- * Trial and subscription are "managed": the key is Transmit's, and none of the AI plumbing shows.
+ * The free plan and a subscription are "managed": the key is Transmit's, and none of the AI plumbing shows.
  */
 sealed interface AiAccess {
-    /** No AI set up: skipped in onboarding, or the trial couldn't start. */
+    /** No AI set up: never turned on, or the free plan can't run on this device. */
     data object None : AiAccess
 
-    data class Trial(val endsAt: Long) : AiAccess
+    /**
+     * The free plan: what everyone has without a subscription, with no end date and an allowance per [FreeWeek]. People
+     * on it aren't told so: it's simply the app, unless a week's allowance runs out.
+     */
+    data object Free : AiAccess
 
     /**
      * [renewsAt] is the end of the paid period when it renews automatically, and also when the allowance resets.
@@ -57,36 +66,43 @@ sealed interface AiAccess {
         val endsAt: Long? get() = periodEndsAt.takeIf { canceled }
     }
 
-    data class Ended(val reason: EndReason) : AiAccess
+    /** A subscription ended, and the free plan couldn't take over (a device Google Play doesn't certify, say). */
+    data object Ended : AiAccess
 
     /** The user's own key and provider. */
     data object Byok : AiAccess
 
-    val isManaged get() = this is Trial || this is Subscribed
+    val isManaged get() = this is Free || this is Subscribed
 
     val canUseAi get() = isManaged || this is Byok
 
     /** Whether provider, model, cost and dollar budgets may show. Only BYOK users pay for their own AI. */
     val showsAiDetails get() = this is Byok
 
+    /** When the managed allowance starts over: a subscription's renewal, or the free plan's next week. */
+    fun resetsAt(now: Long = System.currentTimeMillis()): Long? = when (this) {
+        is Subscribed -> renewsAt
+        Free -> FreeWeek.next(now)
+        else -> null
+    }
+
     /** For noticing transitions across launches. */
     val kind: String
         get() = when (this) {
             None -> "NONE"
-            is Trial -> "TRIAL"
+            Free -> "FREE"
             is Subscribed -> "SUBSCRIBED"
-            is Ended -> "ENDED"
+            Ended -> "ENDED"
             Byok -> "BYOK"
         }
 }
 
-/** Fixed AI settings for trial and subscription users. None of this is shown to them. */
+/** Fixed AI settings for the free plan and subscriptions. None of this is shown to the people on them. */
 object ManagedAi {
     const val MODEL = "google/gemma-4-31b-it"
     const val CONTEXT_MESSAGES = 8
     /** The `provider` column of managed calls in the usage ledger, which BYOK budgets leave out. */
     const val LEDGER_PROVIDER = "MANAGED"
-    const val TRIAL_DAYS = 7
 }
 
 /**

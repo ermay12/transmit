@@ -63,7 +63,7 @@ adb emu sms send 5550123 "Are we still on for dinner tonight?"
 
 1. Open Transmit. Pick a language to practice (for example Spanish) and the one you speak (English). Tap Continue.
 2. On "Make Transmit your texting app", tap Continue with SMS. Android asks to make Transmit the default SMS app: choose Transmit and tap Set as default.
-3. Reviewers can't use the free week, so "Turn on translation" may show next: tap "Use my own AI key", choose OpenRouter, paste the key from the App access instructions and tap Save. The inbox opens with the texts on the phone, in Spanish.
+3. If "Turn on translation" shows next (it can't turn on by itself on some review devices), tap "Use my own AI key", choose OpenRouter, paste the key from the App access instructions and tap Save. The inbox opens with the texts on the phone, in Spanish.
 4. Send a text to the device. Transmit saves it, notifies you and shows it in Spanish. Tap it to see the original.
 5. Reply in Spanish (the check icon gives feedback) and tap Send. It goes out as a normal SMS, in English.
 6. To see the app when it isn't the default: Settings > Apps > Default apps > SMS app > Messages. Transmit stops reading and sending texts and shows "Connect Google Messages", with "Keep using SMS in Transmit" to ask again.
@@ -79,7 +79,7 @@ The video is `~/Downloads/transmit-1.1.0-sms-declaration.mp4` (55 s, 1920 × 108
 
 ### 5. Access to restricted content
 
-Choose **"All or some functionality is restricted"**. Texting needs no login, but translation needs AI, and reviewers can't use free trials. Leave username and password empty, and paste the same text as App content → App access ("Demo mode", in `content-rating-and-declarations.md`, [for 1.1.0](content-rating-and-declarations.md#for-110-sms-mode)): `~/.config/transmit/app-access-text-1.1.0.txt` has it with the review key filled in.
+Choose **"All or some functionality is restricted"**. Texting needs no login, but translation needs AI, which may not turn on by itself on a review device. Leave username and password empty, and paste the same text as App content → App access ("Demo mode", in `content-rating-and-declarations.md`, [for 1.1.0](content-rating-and-declarations.md#for-110-sms-mode)): `~/.config/transmit/app-access-text-1.1.0.txt` has it with the review key filled in.
 
 ### 6. Confirm
 
@@ -107,7 +107,7 @@ Recorded on 2026-12-05 as below (57 s), from a release build of `2c64607` (versi
 2. Four made-up contacts (`content insert` into `raw_contacts` and `data` works from the shell): **Kyle** (555-0123), **Rachel** (555-0145), **Ana** (555-0177) and **Ben** (555-0142).
 3. Give the phone some history before Transmit is the default. `adb shell appops set com.android.shell WRITE_SMS allow` lets the shell write the message store; then `content insert --uri content://sms/inbox` (or `/sent`) with `address`, `body`, `date` and `date_sent` in milliseconds, `read` and `seen`. Each chat's newest text is an incoming one, so every preview is translated. Work the dates out on the Mac: the device shell's arithmetic is 32-bit and turned them into 1970. Put the app op back with `appops set com.android.shell WRITE_SMS default` afterwards.
    - Between takes, don't delete the newest texts to "reset". The provider reuses their `_id`s, and Transmit then shows the deleted text's cached translation on the new text (see `docs/product/sms-mode.md`, "Demo video"). If you must, first add two older texts to another chat so new texts get fresh ids.
-4. Install a release build: `./gradlew assembleRelease` without the upload-key environment variables is signed with the debug key; uninstall the debug build first. It's not from Play, so after the role dialog it shows "Turn on translation" instead of starting the free week. Off camera, tap "Use my own AI key", pick OpenRouter and type the review key from `~/.config/transmit/review-key.env` with `adb shell input text` (never echo it). Wait for the keyboard first: characters typed before it's up are lost.
+4. Install a release build: `./gradlew assembleRelease` without the upload-key environment variables is signed with the debug key; uninstall the debug build first. It's not from Play, so after the role dialog it shows "Turn on translation" instead of the inbox. Off camera, tap "Use my own AI key", pick OpenRouter and type the review key from `~/.config/transmit/review-key.env` with `adb shell input text` (never echo it). Wait for the keyboard first: characters typed before it's up are lost.
 5. SystemUI demo mode for the status bar (`am broadcast -a com.android.systemui.demo -e command enter`, then the clock, full battery, wifi only, notification icons hidden), notifications cleared, light theme. Exit demo mode afterwards.
 6. Two takes with `screenrecord --bit-rate 16000000`, pulled to the Mac. Take A: the launcher to Set as default (stop when "Turn on translation" shows). Take B: after the key is saved, from the inbox to the end. Assembled as for the foreground service video (`fgs-video/compose.py`): 1920 × 1080, the phone on the left, captions on the right, tap ripples drawn in, waits for the dialog and the AI cut out, two freeze frames on the dialog. The driver and compose scripts were session scratch files and aren't in the repo.
 

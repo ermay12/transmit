@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
  * pairing. Its conversations, translations, explanations, drafts, chat settings and usage ledger are all in memory,
  * in a database of its own, so leaving the demo leaves nothing behind in the user's inbox or database.
  *
- * AI goes through the app's real access: with none set up, the demo offers the free week or the user's own key, as
+ * AI goes through the app's real access: with none set up, the demo offers to turn translation on, or the user's own key, as
  * any chat does.
  */
 class DemoSession(private val app: AppContainer) {

@@ -23,8 +23,6 @@ import androidx.core.content.LocusIdCompat
 import androidx.core.graphics.drawable.IconCompat
 import app.transmit.MainActivity
 import app.transmit.R
-import app.transmit.access.EndReason
-import app.transmit.ui.access.AccessText
 import app.transmit.ai.EffectiveChat
 import app.transmit.data.AppSettings
 import app.transmit.data.ContactsRepository
@@ -94,7 +92,7 @@ class Notifier(
     }
 
     /** Before Android 13 there is no notification permission to hold (checking it always says denied). */
-    private fun canPost() = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+    fun canPost() = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     /** What the conversation notifications show between posts. */
@@ -559,13 +557,15 @@ class Notifier(
 
     // ---- plan ------------------------------------------------------------------------------------
 
-    /** Day 6 of the free week. [canBuy] is false when not installed from Play, where subscribing needs the Play version. */
-    fun notifyTrialEndsTomorrow(canBuy: Boolean) = notifyPlan(R.string.notify_trial_ends_tomorrow, keepGoing(canBuy))
+    /** Once, to people who used Transmit before 1.2.0 ([app.transmit.access.FreeNewsWorker]). Tapping opens the app, not Plans. */
+    fun notifyFreeNews() = notifyPlan(R.string.notify_free_title, R.string.notify_free_body, Intent(context, MainActivity::class.java))
 
-    /** The trial or subscription ended (or the trial's AI ran out) while the app wasn't open. Tapping opens Plans. */
-    fun notifyAccessEnded(reason: EndReason, canBuy: Boolean) = notifyPlan(AccessText.ended(reason), keepGoing(canBuy))
-
-    private fun keepGoing(canBuy: Boolean) = if (canBuy) R.string.access_keep_going else R.string.play_needed_subscribe
+    /**
+     * The subscription ended while the app wasn't open, and the free plan couldn't take over. Tapping opens Plans.
+     * [canBuy] is false when not installed from Play, where subscribing needs the Play version.
+     */
+    fun notifySubscriptionEnded(canBuy: Boolean) =
+        notifyPlan(R.string.ended_subscription, if (canBuy) R.string.access_keep_going else R.string.play_needed_subscribe)
 
     /** Another device took the subscription while the app wasn't open. */
     fun notifyInUseElsewhere() = notifyPlan(R.string.access_in_use_elsewhere, R.string.notify_in_use_elsewhere_body)
@@ -573,7 +573,7 @@ class Notifier(
     /** The plans screen is showing: its notification has done its job. */
     fun cancelPlan() = nm.cancel(PLAN_ID)
 
-    private fun notifyPlan(@StringRes titleRes: Int, @StringRes textRes: Int) {
+    private fun notifyPlan(@StringRes titleRes: Int, @StringRes textRes: Int, opens: Intent = MainActivity.plansIntent(context)) {
         if (!canPost()) return
         val title = context.getString(titleRes)
         val text = context.getString(textRes)
@@ -583,7 +583,7 @@ class Notifier(
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(
-                PendingIntent.getActivity(context, PLAN_ID, MainActivity.plansIntent(context), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
+                PendingIntent.getActivity(context, PLAN_ID, opens, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
             )
             .setAutoCancel(true)
             .build()

@@ -253,3 +253,18 @@ Do the steps in this order. Until step 10, nothing reaches Play.
 16. [ ] Once approved: without managed publishing, the release goes out by itself. If Publishing overview still shows changes waiting, press **Publish changes**.
 17. [ ] Google Analytics: register the new custom dimensions: user-scoped `mode`; event-scoped `mode` (on `paired`), `from`, `via`, `opened` and `switched` (names and display names in `submission-1.1.0.md`). The Google Ads conversion `paired` keeps its name; it now counts SMS-mode users reaching the inbox too, once per install.
 18. [x] Record here: submission and approval dates, versionCode, the Worker version, and how long review took. **Submitted 2026-12-06 00:38 ET**: versionCode 268 (`268 (1.1.0)`) on production, open testing and internal testing, with the SMS declaration and the Sign in details update; privacy policy and terms Worker version `c3261d5e`. **Published 2026-12-08 03:43 ET** (Submission activity #18): review took about 51 hours, SMS declaration included.
+
+## 13. 1.2.0 (the free plan)
+
+Built on 2026-12-16 on branch `freemium`. The 7-day free week becomes a free plan: 50¢ of AI a week for every device, with no end date, reset by OpenRouter every Monday at 00:00 UTC. It also carries 1.1.1's contact fix. The app never says "free" or mentions cost, except in one notification to people who used Transmit before ("Transmit is now free for everyone"). Subscribers and own-key users don't get it.
+
+**The order matters: the Worker goes first.** Versions before 1.2.0 keep working with the new Worker (`/v1/trial` stays), but 1.2.0 can't turn translation on without `/v1/free`.
+
+1. [ ] **(you)** Read the new section 4 of the terms, and the privacy policy's sections 3, 4 and 6. Both say "Effective December 16, 2026": change it to the day they go live.
+2. [ ] **(Worker)** `npm test`, then `npm run migrate:remote` (migration `0007_free_plan.sql`, which only adds a table), then `npm run deploy`. The policy and terms pages go live with it. Check `/v1/free` answers an empty body with `bad_request`, and that `/privacy` and `/terms` show the free plan. Note the Worker version here.
+3. [ ] **(OpenRouter)** The Transmit Customers workspace's $100-a-day budget caps everyone together, subscribers included. If every free user used the whole 50¢, $100 a day would cover 1,400 of them; real use is far lower. Raise it as users grow, and keep the $70 spend alert.
+4. [ ] **(code)** Commit, merge into `main`, set `versionName` 1.2.0, build and tag the bundle.
+5. [ ] **(Play)** Internal testing first, on a real phone, for what the emulator can't show: Play Integrity with `/v1/free`, the update from a build with a free week (used up, and still running), and the notification.
+6. [ ] **(Play)** App access: 1.2.0's text with the key (`content-rating-and-declarations.md`, "For 1.2.0"). Data safety: no answers change (`data-safety.md`). Release notes: `store-listing.md`, 1.2.0. Then production and open testing.
+7. [ ] **(Google Ads)** Check the live ads' text for "free week" or "7 days free", and `~/Downloads/transmit-ads/README.md`, which still has it. The conversion `trial_started` keeps its name and now counts a device's first time on the free plan.
+8. [ ] **(later)** When nobody runs a version before 1.2.0: remove `/v1/trial`, and delete the old free-week records, as the privacy policy says.

@@ -4,21 +4,21 @@
 
     <!-- Turning translation on, and the plans: shared by onboarding, Settings, Home, chats and Plans. -->
     <string name="translation_off">Translation is off</string>
-    <string name="access_start_trial">Start your free week</string>
-    <string name="access_trial_subtext">7 days free. No card needed.</string>
+    <string name="access_turn_on">Turn on</string>
     <string name="access_own_key">Use my own AI key</string>
-    <!-- Paying is never the only way on: the user's own key is offered wherever this shows. -->
+    <!-- A subscription ended on a device the free plan can't run on. Paying is never the only way on: the user's own key is offered wherever this shows. -->
     <string name="access_keep_going">Subscribe or use your own AI key to keep translating and getting help with your replies.</string>
     <string name="access_month_used">You\'ve used this month\'s AI</string>
+    <!-- Without a subscription, the allowance is per week. It's never mentioned before it runs out. -->
+    <string name="access_week_used">You\'ve used this week\'s translations</string>
     <string name="access_in_use_elsewhere">Your subscription is in use on another device</string>
     <string name="access_use_here">Use it here</string>
     <string name="access_use_here_explained">A subscription works on one device at a time. Using it here stops it on the other device.</string>
     <string name="access_in_use_elsewhere_explained">Your subscription is in use on another device. A subscription works on one device at a time. Using it here stops it on the other device.</string>
-    <!-- A copy not installed from Google Play can't start the free week or subscribe: the way on is the Play version. -->
+    <!-- A copy not installed from Google Play can't have the free plan or subscribe: the way on is the Play version. -->
     <string name="play_get">Get Transmit on Google Play</string>
-    <string name="play_needed_free_week">The free week needs Transmit installed from Google Play.</string>
+    <string name="play_needed_translate">Translation needs Transmit installed from Google Play.</string>
     <string name="play_needed_subscribe">Subscriptions need Transmit installed from Google Play.</string>
-    <string name="ended_free_week">Your free week has ended</string>
     <string name="ended_subscription">Your subscription has ended</string>
     <string name="action_not_now">Not now</string>
     <string name="action_try_again">Try again</string>
@@ -32,14 +32,14 @@
     <string name="settings_tester_unmark">Unmark as a tester\'s phone</string>
     <string name="settings_tester_on">Marked as a tester\'s phone: its use won\'t count as a user\'s</string>
     <string name="settings_tester_off">No longer marked as a tester\'s phone</string>
-    <!-- Wherever the free week or a plan can start. Matches the privacy policy: no prompt logging, no training. -->
+    <!-- Wherever translation can be turned on or a plan can start. Matches the privacy policy: no prompt logging, no training. -->
     <string name="ai_disclosure_managed">Messages you translate, listen to or ask the tutor about are sent to our AI provider to process them. They aren\'t stored or used for training.</string>
     <!-- The own-key dialog, for the provider picked (%1$s). Transmit can't speak for that provider, so its terms decide. -->
     <string name="ai_disclosure_own_key">Messages you translate, listen to or ask the tutor about are sent to %1$s to process them. Its terms say whether they\'re stored or used for training.</string>
     <string name="ai_disclosure_own_key_custom">Messages you translate, listen to or ask the tutor about are sent to the provider you choose to process them. Its terms say whether they\'re stored or used for training.</string>
 
     <!--
-    Onboarding: what you're practicing, then pairing with Google Messages. Once paired, the free week starts on its own;
+    Onboarding: what you're practicing, then pairing with Google Messages. Once paired, translation turns on by itself;
     only if it can't start does a third step (turn_on_title, onboarding_translation_body) offer the other ways in.
     -->
     <string name="onboarding_continue">Continue</string>
@@ -127,14 +127,12 @@
     <string name="bridge_phone_title">Your phone isn\'t responding</string>
     <string name="bridge_phone_body">Check that it\'s on and online</string>
 
-    <!-- Why the free week couldn't start: plain language, never about integrity verdicts, keys or servers. -->
-    <string name="trial_failed_title">Couldn\'t start your free week</string>
-    <string name="trial_failed_already_used">This device has already used its free week.</string>
-    <string name="trial_failed_device">This device isn\'t supported for the free week.</string>
-    <string name="trial_failed_full">Today\'s free weeks are all taken. Try again tomorrow.</string>
-    <string name="trial_failed_rate_limited">Too many attempts from this network. Try again later.</string>
-    <string name="trial_failed_busy">Still working on it. Try again in a moment.</string>
-    <string name="trial_failed_other">Your free week couldn\'t start right now. Try again later.</string>
+    <!-- Why translation couldn't be turned on: plain language, never about integrity verdicts, keys or servers. -->
+    <string name="turn_on_failed_title">Couldn\'t turn on translation</string>
+    <string name="turn_on_failed_device">Translation on this device needs a subscription.</string>
+    <string name="turn_on_failed_rate_limited">Too many attempts from this network. Try again later.</string>
+    <string name="turn_on_failed_busy">Still working on it. Try again in a moment.</string>
+    <string name="turn_on_failed_other">Translation couldn\'t be turned on right now. Try again later.</string>
 
     <!-- What managed and NONE users see when AI fails or is blocked (toasts, chat notices, the explanation sheet). -->
     <string name="ai_service_problem">Translation is having trouble. Try again later.</string>
@@ -142,16 +140,17 @@
     <string name="ai_refused">The AI couldn\'t help with this message.</string>
     <string name="ai_something_wrong">Something went wrong</string>
     <string name="ai_translation_off">Translation is off.</string>
-    <string name="ai_free_week_ended">Your free week has ended.</string>
     <string name="ai_subscription_ended">Your subscription has ended.</string>
     <string name="ai_month_used">You\'ve used this month\'s AI.</string>
+    <string name="ai_week_used">You\'ve used this week\'s translations.</string>
     <string name="ai_in_use_elsewhere">Your subscription is in use on another device.</string>
     <!-- BYOK only: dollar budgets are for people paying for their own AI. -->
     <string name="ai_budget_reached">Monthly AI budget reached (%1$s of %2$s).</string>
     <string name="ai_chat_budget_reached">This chat\'s AI budget is used up (%1$s of %2$s).</string>
 
     <!-- Chats: the dialog a blocked AI call shows. -->
-    <string name="block_off_body">Start your free week to translate messages and get help with your replies. 7 days free. No card needed.</string>
+    <string name="block_off_body">Turn it on to read your messages in the language you\'re practicing and get help with your replies.</string>
+    <string name="block_week_resets">You can translate again from %1$s. A plan gives you more translations each month.</string>
     <string name="block_in_use_title">Your subscription is in use on another device. Use it here?</string>
     <string name="block_resets">It resets %1$s.</string>
     <string name="block_resets_upgrade">It resets %1$s. Transmit Plus has twice the AI.</string>
@@ -161,7 +160,7 @@
     <string name="block_allow_once">Allow once</string>
 
     <!-- Chats with translation off (no AI set up, or it ended): the strip, the plain composer and the turn-on sheet. -->
-    <string name="strip_starting">Starting your free week…</string>
+    <string name="strip_starting">Turning on translation…</string>
     <string name="compose_plain_hint">Message</string>
     <string name="turn_on_title">Turn on translation</string>
 
@@ -171,34 +170,24 @@
     <string name="chat_auto_translate_off">Off</string>
 
     <!-- Home banners. -->
-    <string name="banner_starting">Starting…</string>
+    <string name="banner_starting">Turning on…</string>
+    <string name="banner_off_body">Read your texts in the language you\'re practicing.</string>
+    <string name="banner_week_resets">You can translate again from %1$s.</string>
     <string name="banner_subscribe_to_keep">Subscribe or use your own AI key to keep translating.</string>
-    <string name="banner_trial_nearly">You\'ve used %1$d%% of your free week\'s AI</string>
-    <string name="banner_trial_nearly_body">Subscribe to keep translating after it runs out.</string>
     <string name="banner_month_nearly">You\'ve used %1$d%% of this month\'s AI</string>
     <string name="banner_resets">Resets %1$s.</string>
     <string name="banner_resets_upgrade">Resets %1$s. Transmit Plus has twice the AI.</string>
     <string name="banner_plus_twice">Transmit Plus has twice the AI.</string>
     <string name="banner_upgrade">Upgrade</string>
-    <!-- The free week starts on its own when the user pairs; from its second day, Home says it's running. -->
-    <string name="banner_free_week_days">Free week: %1$d days left</string>
-    <string name="banner_free_week_last">Last day of your free week</string>
     <string name="banner_see_plans">See plans</string>
     <!-- Notifications aren't asked for during setup; this banner asks once the user is in. -->
     <string name="banner_alerts_off">Turn on notifications</string>
     <string name="banner_alerts_off_body">See new texts translated as soon as they arrive.</string>
     <string name="banner_alerts_turn_on">Turn on</string>
 
-    <!-- How much of the managed AI is used: a percentage, never dollars. -->
-    <string name="allowance_trial">Your free week\'s AI</string>
-    <string name="allowance_trial_used">%1$d%% of your free week\'s AI used</string>
     <string name="allowance_resets">Resets %1$s</string>
 
     <!-- Settings: the plan card, the Translation switches, and Advanced for managed modes. -->
-    <plurals name="settings_plan_trial_days">
-        <item quantity="one">Free week · %d day left</item>
-        <item quantity="other">Free week · %d days left</item>
-    </plurals>
     <string name="settings_plan_byok">Using your own AI key</string>
     <string name="settings_plan_byok_detail">%1$s · models, budgets and usage are under Advanced</string>
     <string name="settings_plan_byok_advanced">Advanced settings</string>
@@ -211,15 +200,18 @@
     <string name="settings_auto_translate_unknown_summary">Chats with numbers not in your contacts</string>
     <string name="settings_translate_sent">Translate my sent messages</string>
 
-    <!-- Settings: the Subscription section subscribers get instead of the plan card. Tapping it opens Plans. -->
+    <!-- Settings: the Subscription section, with a subscriber's plan, or one quiet row to the plans. Tapping it opens Plans. -->
     <string name="settings_subscription">Subscription</string>
     <string name="settings_subscription_in_use">In use on another device</string>
     <string name="settings_subscription_ai_used">%1$d%% AI used</string>
+    <string name="settings_plans">Transmit plans</string>
+    <string name="settings_plans_summary">For people who translate a lot</string>
+    <string name="settings_week_used">You\'ve used this week\'s translations. You can translate again from %1$s.</string>
 
     <!-- Settings: Advanced. For BYOK, every AI control; for everyone else, only "Use my own AI key". -->
     <string name="settings_advanced">Advanced</string>
-    <string name="settings_switch_to_managed">Switch to a Transmit subscription</string>
-    <string name="settings_switch_to_managed_summary">No key or AI settings to look after</string>
+    <string name="settings_switch_to_managed">Stop using my own key</string>
+    <string name="settings_switch_to_managed_summary">Transmit can translate without one</string>
     <string name="settings_ai_provider">AI provider</string>
     <string name="settings_base_url">Base URL</string>
     <string name="settings_api_key">API key</string>
@@ -260,10 +252,12 @@
     <!-- Plans screen (the paywall). Prices come from Google Play. -->
     <string name="plans_title">Plans</string>
     <string name="plans_headline_none">Translate every chat</string>
-    <string name="plans_headline_trial">Keep translating after your free week</string>
+    <string name="plans_headline_free">Get more translations</string>
     <string name="plans_headline_ended">Keep translating</string>
     <string name="plans_headline_subscribed">Your plan</string>
     <string name="plans_benefits">Translations as you chat, and a tutor for your replies.</string>
+    <!-- The same estimate as the plans' below: $0.50 of AI a week is about 1,000 calls, and this shows a third of that. -->
+    <string name="plans_free_compared">You have around 300 translations a week now. A plan gives you more.</string>
     <string name="plan_standard_name">Transmit</string>
     <string name="plan_plus_name">Transmit Plus</string>
     <!--
@@ -324,8 +318,10 @@
 
     <!-- Notifications about the plan. -->
     <string name="notify_plan_channel">Plan</string>
-    <string name="notify_plan_channel_description">When your free week or subscription is ending or has ended</string>
-    <string name="notify_trial_ends_tomorrow">Your free week ends tomorrow</string>
+    <string name="notify_plan_channel_description">News about your plan</string>
+    <!-- Once, to people who used Transmit before it was free (owner's wording, 2026-12-16). -->
+    <string name="notify_free_title">Transmit is now free for everyone</string>
+    <string name="notify_free_body">No subscription or trial needed anymore</string>
     <string name="notify_in_use_elsewhere_body">Open Transmit to use it on this phone.</string>
 
     <!-- A chat's top bar: the ⋮ menu, and searching the chat. -->

@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
  * that once it has issued the key.
  */
 interface Storefront {
-    /** This copy was installed from Google Play, so it can buy (and start a trial). */
+    /** This copy was installed from Google Play, so it can buy (and have the free plan). */
     val available: Boolean
 
     /** Results of purchase sheets, as Play reports them in `onPurchasesUpdated`. */

@@ -24,7 +24,7 @@ object Roots {
      *   migration ([ModeResolver.migrate]) hasn't run: it becomes RCS mode, so it goes straight to the inbox rather
      *   than flashing onboarding.
      * - SMS or RCS mode: the inbox once onboarding is done. Before then, onboarding: the role was granted or Google
-     *   Messages paired, and the free week is still to start (it may have failed, or the app was left mid-way).
+     *   Messages paired, and translation is still to be turned on (it may have failed, or the app was left mid-way).
      *   Existing RCS users finished onboarding long ago, so they see nothing new.
      */
     fun of(mode: AppMode, onboarded: Boolean): Root = when (mode) {
@@ -34,7 +34,7 @@ object Roots {
     }
 
     /**
-     * Whether the plans screen opens by itself when the free week or a plan ends while the app is open. Not in SMS
+     * Whether the plans screen opens by itself when a subscription ends while the app is open. Not in SMS
      * mode, where Transmit is the phone's texting app: texting goes on with translation off, and the inbox's banner
      * offers the plans instead. RCS mode keeps what it always did.
      */

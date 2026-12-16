@@ -3,7 +3,6 @@ package app.transmit.ai
 import app.transmit.R
 import app.transmit.UiText
 import app.transmit.access.AiAccess
-import app.transmit.access.EndReason
 import app.transmit.access.Tier
 
 /** Why an AI call can't go ahead. Only a BYOK budget can be lifted for one call ("Allow once"). */
@@ -11,13 +10,14 @@ sealed interface AiBlock {
     /** A BYOK dollar budget (overall or per chat) is spent. */
     data class Budget(val status: BudgetStatus) : AiBlock
 
-    /** The trial's or this period's managed allowance is spent; [access] is the trial or subscription it belonged to. */
+    /** This week's or month's managed allowance is spent; [access] is the free plan or the subscription it belongs to. */
     data class AllowanceUsedUp(val access: AiAccess) : AiBlock
 
     /** No AI set up yet. */
     data object NotSetUp : AiBlock
 
-    data class Ended(val reason: EndReason) : AiBlock
+    /** A subscription ended, and the free plan couldn't take over. */
+    data object Ended : AiBlock
 
     /** Another device took the subscription's key (it has one working key at a time). Ask before taking it back. */
     data object InUseElsewhere : AiBlock
@@ -32,11 +32,10 @@ sealed interface AiBlock {
                 is BudgetStatus.ChatExceeded -> UiText.res(R.string.ai_chat_budget_reached, usd(s.spent), usd(s.limit))
                 BudgetStatus.Ok -> UiText.Plain("Budget OK")
             }
-            is AllowanceUsedUp -> UiText.res(if (access is AiAccess.Trial) R.string.ai_free_week_ended else R.string.ai_month_used)
+            is AllowanceUsedUp -> UiText.res(if (access == AiAccess.Free) R.string.ai_week_used else R.string.ai_month_used)
             NotSetUp -> UiText.res(R.string.ai_translation_off)
             InUseElsewhere -> UiText.res(R.string.ai_in_use_elsewhere)
-            // One name for the end of the free week, whether its days or its AI ran out.
-            is Ended -> UiText.res(if (reason.wasTrial) R.string.ai_free_week_ended else R.string.ai_subscription_ended)
+            Ended -> UiText.res(R.string.ai_subscription_ended)
         }
 }
 
@@ -55,14 +54,14 @@ object AiGate {
         byokBudget: suspend () -> BudgetStatus,
     ): AiBlock? = when (access) {
         AiAccess.None -> AiBlock.NotSetUp
-        is AiAccess.Ended -> AiBlock.Ended(access.reason)
+        AiAccess.Ended -> AiBlock.Ended
         AiAccess.Byok -> if (overrideBudget) null else byokBudget().takeIf { it != BudgetStatus.Ok }?.let { AiBlock.Budget(it) }
         is AiAccess.Subscribed -> when {
             access.inUseElsewhere -> AiBlock.InUseElsewhere
             allowanceUsedUp() -> AiBlock.AllowanceUsedUp(access)
             else -> null
         }
-        is AiAccess.Trial -> if (allowanceUsedUp()) AiBlock.AllowanceUsedUp(access) else null
+        AiAccess.Free -> if (allowanceUsedUp()) AiBlock.AllowanceUsedUp(access) else null
     }
 }
 

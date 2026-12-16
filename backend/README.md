@@ -1,8 +1,8 @@
 # Transmit backend
 
 A Cloudflare Worker with a D1 database, on the Workers Free plan, at
-`https://transmit.ermay12.workers.dev`. It grants free trials, verifies Play
-subscriptions, creates and adjusts one OpenRouter key per trial or subscription,
+`https://transmit.ermay12.workers.dev`. It gives every device the free plan, verifies
+Play subscriptions, creates and adjusts one OpenRouter key per device or subscription,
 and disables keys whose subscription lapsed or was refunded. The app talks to
 OpenRouter directly with that key. The contract with the app is in
 [API.md](API.md). It also serves the privacy policy at
@@ -13,11 +13,13 @@ service at [`/terms`](https://transmit.ermay12.workers.dev/terms).
 
 | Path | What it is |
 | --- | --- |
-| `src/trial.ts` | `POST /v1/trial`: Play Integrity check, one trial per ANDROID_ID, daily cap |
+| `src/free.ts` | `POST /v1/free`: the free plan, one key per ANDROID_ID with a weekly limit that OpenRouter resets |
+| `src/trial.ts` | `POST /v1/trial`: the 7-day free week, for app versions before 1.2.0 |
+| `src/device.ts` | What those two share: one call per device at a time, the network's daily limit, the Play Integrity check |
 | `src/subscription.ts` | `POST /v1/subscription` and the per-purchase re-check, including plan changes (upgrade, DEFERRED switch to Transmit) |
-| `src/cron.ts` | Job every 10 minutes: refunds, renewals and lapses, expired trial keys, retention (ended subscriptions, past days' network counts) |
+| `src/cron.ts` | Job every 10 minutes: refunds, renewals and lapses, expired free-week keys, free keys (limits and 90 days without use), retention (ended subscriptions, past days' network counts) |
 | `src/alerts.ts` | Hourly alert job: emails the developer through Resend (see [Alerts](#alerts)) |
-| `src/customers.ts` | The alert job's customer news email: free weeks and subscriptions (see [Customer emails](#customer-emails)) |
+| `src/customers.ts` | The alert job's customer news email: free users and subscriptions (see [Customer emails](#customer-emails)) |
 | `src/google.ts`, `src/openrouter.ts` | API clients |
 | `src/shared-token.ts` | Shares the Google access token between isolates through D1 |
 | `src/ratelimit.ts` | Per-network call limits (Workers Rate Limiting binding), keyed by a daily keyed hash of the network |
@@ -31,14 +33,15 @@ service at [`/terms`](https://transmit.ermay12.workers.dev/terms).
 Only keyed hashes of ANDROID_ID and purchase tokens, the purchase token
 encrypted (the job must show it to Google again), and OpenRouter key hashes.
 Never a key string, and never an IP address. Also the current Google access
-token, encrypted, and per-day counts of `/v1/trial` calls under a keyed hash of
+token, encrypted, and per-day counts of `/v1/free` and `/v1/trial` calls under a keyed hash of
 the network and the day. See `migrations/`.
 
 How long:
 
 | Table | Kept |
 | --- | --- |
-| `trials` | For good: the hashed ANDROID_ID keeps each device to one free trial. The trial's key is deleted when it expires |
+| `free_plans` | Until the free key hasn't been used for 90 days, or 90 days after the device subscribed. The job then deletes the row and the key (`FREE_IDLE_MS` in `src/free.ts`), and the app asks for a new one when it's next used |
+| `trials` | Free weeks from app versions before 1.2.0. Kept while `/v1/trial` is, since the hashed ANDROID_ID keeps each device to one free week. The key is deleted when it expires. Once nobody uses those versions, drop the endpoint and the table |
 | `subscriptions` | Until 90 days after `ended_at`: when the purchase expired, its pending purchase was cancelled, a plan change replaced it, or it was refunded. The job then deletes the row and its OpenRouter key (`SUBSCRIPTION_RETENTION_MS` in `src/cron.ts`). `putSubscription()` sets `ended_at` and clears it if the purchase recovers |
 | `trial_calls` | Until the first job run after UTC midnight |
 | `trial_days` | For good (daily totals, nothing per device) |
@@ -108,10 +111,11 @@ and run `npm run deploy`.
 
 | Var | Default | Meaning |
 | --- | --- | --- |
-| `TRIAL_ALLOWANCE_USD` | `0.50` | AI allowance of one trial |
-| `TRIAL_DAYS` | `7` | Trial length (the key's `expires_at`) |
-| `TRIAL_DAILY_BUDGET_USD` | `100000` | New trial allowance per UTC day. Off since 2026-11-25 (100000 is the maximum); the OpenRouter workspace's daily budget caps spend instead |
-| `TRIAL_CALLS_PER_IP_PER_DAY` | `30` | `/v1/trial` calls per network per UTC day (protects the 10,000 Play Integrity checks a day) |
+| `FREE_WEEKLY_USD` | `0.50` | The free plan's AI allowance per week, Monday to Sunday (UTC). New keys get a changed amount at once; the job moves existing ones over, up to 20 a run |
+| `TRIAL_ALLOWANCE_USD` | `0.50` | AI allowance of one free week (app versions before 1.2.0) |
+| `TRIAL_DAYS` | `7` | Its length (the key's `expires_at`) |
+| `TRIAL_DAILY_BUDGET_USD` | `100000` | New free-week allowance per UTC day. Off since 2026-11-25 (100000 is the maximum); the OpenRouter workspace's daily budget caps spend instead |
+| `TRIAL_CALLS_PER_IP_PER_DAY` | `30` | `/v1/free` and `/v1/trial` calls per network per UTC day, together (protects the 10,000 Play Integrity checks a day) |
 | `PLAN_ALLOWANCES_USD` | `{"transmit_monthly": 4.50, "transmit_plus": 9.00}` | Allowance per billing period, keyed by `productId` or `productId/basePlanId` |
 | `INTEGRITY_MAX_AGE_SECONDS` | `600` | Oldest Integrity token accepted |
 | `CRON_SUBREQUEST_BUDGET` | `10` | Fetches + D1 calls per job run. Set by CPU (about 0.5 ms each), not by the Free plan's 50 |
@@ -120,7 +124,7 @@ and run `npm run deploy`.
 | `ALERT_EMAIL` | `ermay12@gmail.com` | Where alerts go. Resend's test sender only delivers to the Resend account's own address |
 | `ALERT_MIN_CREDITS_USD` | `25` | Alert when the OpenRouter balance is below this |
 | `ALERT_DAILY_SPEND_USD` | `70` | Alert when OpenRouter spend since the day's first check (UTC) is above this |
-| `ALERT_INTEGRITY_CHECKS` | `7000` | Alert when today's `/v1/trial` calls reach this (Google allows 10,000 Integrity checks a day) |
+| `ALERT_INTEGRITY_CHECKS` | `7000` | Alert when today's `/v1/free` and `/v1/trial` calls reach this (Google allows 10,000 Integrity checks a day) |
 | `ALERT_MODEL` | `google/gemma-4-31b-it` | The model the workspace allows; the alert job checks it has a working zero-data-retention host |
 
 The per-minute limits are the `ratelimits` bindings in `wrangler.jsonc`:
@@ -147,7 +151,7 @@ python3 -c 'import json,os,sys; sys.stdout.write(json.dumps(json.load(open(os.pa
 | `OPENROUTER_MANAGEMENT_KEY` | `openrouter.env`. Swap in a key scoped to the Transmit Customers workspace when you make one, then run the first command again |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | `play-service-account.json` (`transmit-backend@transmit-515111`) |
 | `RESEND_API_KEY` | `resend.env`: a Resend key with sending access, on the account of `ALERT_EMAIL`. Without it, alerts are only logged (`alert_not_sent`) |
-| `DATA_SECRET` | `worker.env`, generated at first deploy. **Back it up.** Without it the stored hashes and tokens are useless: every device could start a new trial and the job could no longer re-check purchases. Don't rotate it |
+| `DATA_SECRET` | `worker.env`, generated at first deploy. **Back it up.** Without it the stored hashes and tokens are useless: every device would look new and the job could no longer re-check purchases. Don't rotate it |
 
 ## Deploy
 
@@ -173,21 +177,21 @@ An hourly job (`src/alerts.ts`, cron `7 * * * *`) emails `ALERT_EMAIL` through
 [Resend](https://resend.com), from Resend's test sender `onboarding@resend.dev`,
 so no domain is needed. Live since 2026-11-22. It sends one email per run at
 most, with every problem that's new, still happening, or resolved, and the
-status (balance, today's spend, free weeks, model hosts). The first run with
+status (balance, today's spend, free-plan requests, model hosts). The first run with
 working email sends "Transmit alerts are on".
 
 | Alert | Fires when | Why it matters |
 | --- | --- | --- |
-| OpenRouter credits are low | Balance under `ALERT_MIN_CREDITS_USD` | At $0, the free week and both plans stop translating |
+| OpenRouter credits are low | Balance under `ALERT_MIN_CREDITS_USD` | At $0, the free plan and both paid plans stop translating |
 | AI spend is high today | Spend since the day's first check (UTC) over `ALERT_DAILY_SPEND_USD` (the whole account) | Abuse, or costs heading for the workspace's daily budget |
 | The app's AI model has no working host | No zero-data-retention host for `ALERT_MODEL` with status 0 | The workspace's guardrail only allows those hosts |
 | The alert job can't read OpenRouter | `/credits` or `/endpoints/zdr` fails 2 runs in a row | The checks above aren't running |
-| Today's free weeks are used up | Less than one trial's allowance left under `TRIAL_DAILY_BUDGET_USD` | New free weeks are refused until midnight UTC |
-| Play Integrity checks are near Google's daily limit | Today's `/v1/trial` calls reach `ALERT_INTEGRITY_CHECKS` | Past 10,000, new free weeks fail |
+| Today's free weeks are used up | Less than one free week's allowance left under `TRIAL_DAILY_BUDGET_USD` | App versions before 1.2.0 can't start one until midnight UTC |
+| Play Integrity checks are near Google's daily limit | Today's `/v1/free` and `/v1/trial` calls reach `ALERT_INTEGRITY_CHECKS` | Past 10,000, new users can't translate until the next day |
 | Purchases aren't being acknowledged | An entitled purchase unacknowledged after a day | Google refunds it after 3 days |
 | The scheduled job has stopped | The main job last finished over 30 minutes ago | Renewals, refunds and expired keys wait |
 | The backend has internal errors | Any `internal_error` | A bug |
-| Calls to Google Play or OpenRouter are failing | 5 `upstream_error`s in one hour | Free weeks and purchases can't be checked |
+| Calls to Google Play or OpenRouter are failing | 5 `upstream_error`s in one hour | New users and purchases can't be checked |
 | The scheduled job is hitting errors | 2 main-job runs with failed steps in one hour | See `cron_*_failed` in the logs |
 
 - **Repeats:** a lasting problem is emailed again every 24 hours, and once
@@ -213,12 +217,13 @@ working email sends "Transmit alerts are on".
 
 Each run of the alert job also emails what customers did since its last
 customer email, when anything happened (`src/customers.ts`, since 2026-11-23).
-The subject sums it up, for example `Transmit: 1 new subscriber, 2 free weeks
-started`, and each line has its time:
+The subject sums it up, for example `Transmit: 1 new subscriber, 2 new free
+users`, and each line has its time:
 
 | News | When the Worker learns it |
 | --- | --- |
-| A free week started; turned into a subscription; ended without one | At once; an ended one when the job deletes its key, after the 7 days |
+| A new free user; someone from an earlier free week now on the free plan; a free user subscribed | At once |
+| A free week started, turned into a subscription, or ended without one (app versions before 1.2.0) | At once; an ended one when the job deletes its key, after the 7 days |
 | New subscriber; returning subscriber; plan change (an upgrade) | When the app sends the new purchase |
 | Switch to Transmit scheduled, called off, and taking effect | When the app or the job next checks the purchase |
 | Renewal | When the app or the job checks after the period ends |
@@ -228,10 +233,10 @@ started`, and each line has its time:
 
 - **How it finds them:** each purchase row keeps `notified`, what the last
   email said about it (product, state, order, pending switch, refunded orders).
-  A row that differs is news; only the alert job writes the column. Free weeks
-  are found by their timestamps since the last email (`customersThrough` in the
+  A row that differs is news; only the alert job writes the column. Free users
+  and free weeks are found by their timestamps since the last email (`customersThrough` in the
   `alerts` row of `job_state`), read 5 minutes late so a request still in flight
-  isn't missed. The trial and purchase code isn't involved, apart from storing
+  isn't missed. The free-plan and purchase code isn't involved, apart from storing
   Google's `testPurchase` flag (`test_purchase`).
 - **Changes within an hour fold together:** auto-renew turned off and back on
   between two runs shows nothing.
@@ -267,7 +272,7 @@ If `npm install` fails with "Cannot read properties of null (reading
 ## Operating it
 
 - **Logs:** `npx wrangler tail`, or the Worker's Observability tab. Each line is
-  JSON with an `event` (`trial_started`, `subscription_synced`, `refund_applied`,
+  JSON with an `event` (`free_started`, `subscription_synced`, `refund_applied`,
   `cron_done`, `rate_limited`, `upstream_error`, …). Log lines never contain keys,
   tokens, device IDs or IP addresses, and invocation logs are off (see
   [Privacy](#privacy-ip-addresses-and-logs)).
@@ -291,10 +296,16 @@ If `npm install` fails with "Cannot read properties of null (reading
   CPU-limit errors (`exceededCpu`, error 1102), lower `CRON_SUBREQUEST_BUDGET` (job) or
   move to the paid plan ($5/month, 30 s of CPU).
 - **Alerts:** see [Alerts](#alerts).
-- **Keys** are named `transmit-trial-<id>` and `transmit-sub-<id>` and live in
+- **Keys** are named `transmit-free-<id>`, `transmit-trial-<id>` and `transmit-sub-<id>` and live in
   the Transmit Customers workspace. The Worker only touches keys it created.
-- **Trial abuse:** watch `trial_capacity_reached` lines; if the cap fills every
-  day, lower `TRIAL_DAILY_BUDGET_USD` or add sign-in.
+- **What free users cost:** at most `FREE_WEEKLY_USD` a week each, and OpenRouter's
+  activity page shows the `transmit-free-*` keys' spend. The Transmit Customers
+  workspace's daily budget on OpenRouter caps everyone together, subscribers
+  included, so raise it as users grow (`ALERT_DAILY_SPEND_USD` warns first).
+- **Abuse of the free plan:** one key per device, behind Play Integrity; a
+  reinstall gets what was left of the week, not a new one. A factory reset gives a
+  device a new ANDROID_ID, so it looks new. If `free_started` lines grow much faster
+  than installs, lower `FREE_WEEKLY_USD` or add sign-in.
 
 ## Status / remaining work
 
@@ -313,7 +324,9 @@ refund with revoke is stored as `refunded`, not `expired` (no migration). Then
 the same expiry and order after the renewal, the Worker takes the item with the
 billed plan (`autoRenewingPlan` with a price: Transmit), in either order, not
 the first listed (no migration). On 2026-11-20 (version `43eccc92`): the
-`/terms` page, linked from `/privacy` and `/` (no migration). Not done yet:
+`/terms` page, linked from `/privacy` and `/` (no migration). **Built 2026-12-16,
+not deployed yet:** the free plan (`/v1/free`) with migration `0007`. Deploy it
+before app 1.2.0 goes out; older apps keep working with it. Not done yet:
 
 - **No real trial or purchase tested end to end.** That needs a Play-installed
   build (internal testing track) on a Pixel, and a license-tester purchase
@@ -322,7 +335,7 @@ the first listed (no migration). On 2026-11-20 (version `43eccc92`): the
   remain. Cloudflare tolerated them, but watch the Metrics tab for CPU-limit
   errors once real users arrive.
 - **Rate limits are per network.** Someone with many addresses can still use up
-  the Play Integrity quota (Google then returns errors, so trials fail with
+  the Play Integrity quota (Google then returns errors, so `/v1/free` fails with
   `upstream_error`). If that happens, add sign-in or ask Google for more quota.
 - **The management key is account-wide**, not scoped to the Transmit Customers workspace. That's
   deliberate (2026-11-22): the OpenRouter account is used only for Transmit.

@@ -10,19 +10,32 @@ export interface KeyInfo {
   hash: string;
   limit: number | null;
   usage: number;
+  /** Spent since Monday 00:00 UTC. */
+  usageWeekly: number;
   disabled: boolean;
+  /** Null: never used. Undefined: the response didn't say. */
+  lastUsedAt: number | null | undefined;
 }
 
 interface RawKey {
   hash?: string;
   limit?: number | null;
   usage?: number;
+  usage_weekly?: number;
   disabled?: boolean;
+  last_used_at?: string | null;
 }
 
 function info(raw: RawKey | undefined): KeyInfo {
   if (!raw?.hash) throw new UpstreamError("openrouter", 200, "response without a key hash");
-  return { hash: raw.hash, limit: raw.limit ?? null, usage: Number(raw.usage ?? 0), disabled: Boolean(raw.disabled) };
+  return {
+    hash: raw.hash,
+    limit: raw.limit ?? null,
+    usage: Number(raw.usage ?? 0),
+    usageWeekly: Number(raw.usage_weekly ?? raw.usage ?? 0),
+    disabled: Boolean(raw.disabled),
+    lastUsedAt: typeof raw.last_used_at === "string" ? Date.parse(raw.last_used_at) : raw.last_used_at,
+  };
 }
 
 /** Limits are dollars; keep them to whole micro-dollars so equality checks are stable. */
@@ -63,8 +76,10 @@ export class OpenRouter {
     throw new UpstreamError("openrouter", status, message);
   }
 
-  async createKey(opts: { name: string; limit: number; expiresAt?: number }): Promise<KeyInfo & { key: string }> {
+  /** With `limitReset` "weekly", OpenRouter starts the limit over every Monday at 00:00 UTC. */
+  async createKey(opts: { name: string; limit: number; limitReset?: "weekly"; expiresAt?: number }): Promise<KeyInfo & { key: string }> {
     const body: Record<string, unknown> = { name: opts.name, limit: money(opts.limit), workspace_id: this.workspaceId };
+    if (opts.limitReset !== undefined) body.limit_reset = opts.limitReset;
     if (opts.expiresAt !== undefined) body.expires_at = isoSeconds(opts.expiresAt);
     const r = await this.call("POST", "/keys", body);
     if (r.status !== 200 && r.status !== 201) OpenRouter.fail(r.status, r.json);
@@ -99,12 +114,13 @@ export class OpenRouter {
     OpenRouter.fail(r.status, r.json);
   }
 
-  /** Deletes a key that is already disabled or unused; a failure only leaves a dead key behind. */
-  async deleteQuietly(hash: string): Promise<void> {
+  /** Deletes a key nobody needs any more. False: it failed, which only leaves a dead key behind. */
+  async deleteQuietly(hash: string): Promise<boolean> {
     try {
-      await this.deleteKey(hash);
+      return await this.deleteKey(hash);
     } catch (err) {
       log("key_delete_failed", { key: hash.slice(0, 12), error: String(err) });
+      return false;
     }
   }
 }

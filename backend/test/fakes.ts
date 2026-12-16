@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import type { Env } from "../src/config";
 import type { Deps } from "../src/context";
 import { b64, sha256Hex, trialRequestHash } from "../src/crypto";
+import { nextUtcMonday } from "../src/db";
 import type { IntegrityPayload, SubscriptionPurchaseV2, VoidedPurchase } from "../src/google";
 
 export const PKG = "com.ermay12.transmit";
@@ -18,6 +19,11 @@ export interface FakeKey {
   name: string;
   limit: number | null;
   usage: number;
+  /** "weekly": the limit counts only spending since Monday 00:00 UTC, as OpenRouter does it. */
+  limit_reset: string | null;
+  /** What was spent in which week (its Monday, in ms). */
+  weeks: Map<number, number>;
+  last_used_at: string | null;
   disabled: boolean;
   expires_at: string | null;
   workspace_id: string;
@@ -135,6 +141,9 @@ export class FakeWorld {
     const k = this.keys.get(hash);
     if (!k) throw new Error("no such key");
     k.usage = Math.round((k.usage + usd) * 1e6) / 1e6;
+    const week = nextUtcMonday(this.now);
+    k.weeks.set(week, Math.round(((k.weeks.get(week) ?? 0) + usd) * 1e6) / 1e6);
+    k.last_used_at = new Date(this.now).toISOString();
   }
 
   fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -218,13 +227,17 @@ export class FakeWorld {
   }
 
   private async openrouter(method: string, path: string, body?: Record<string, unknown>): Promise<Response> {
+    const weekly = (k: FakeKey) => k.weeks.get(nextUtcMonday(this.now)) ?? 0;
     const view = (k: FakeKey) => ({
       hash: k.hash,
       name: k.name,
       label: `${k.key.slice(0, 11)}...`,
       limit: k.limit,
-      limit_remaining: k.limit === null ? null : Math.max(0, k.limit - k.usage),
+      limit_remaining: k.limit === null ? null : Math.max(0, k.limit - (k.limit_reset === "weekly" ? weekly(k) : k.usage)),
+      limit_reset: k.limit_reset,
       usage: k.usage,
+      usage_weekly: weekly(k),
+      last_used_at: k.last_used_at,
       disabled: k.disabled,
       expires_at: k.expires_at,
       workspace_id: k.workspace_id,
@@ -264,6 +277,9 @@ export class FakeWorld {
         name: body.name,
         limit: (body.limit as number | undefined) ?? null,
         usage: 0,
+        limit_reset: (body.limit_reset as string | undefined) ?? null,
+        weeks: new Map(),
+        last_used_at: null,
         disabled: false,
         expires_at: (body.expires_at as string | undefined) ?? null,
         workspace_id: String(body.workspace_id ?? "default"),

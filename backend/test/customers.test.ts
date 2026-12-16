@@ -21,6 +21,12 @@ async function startTrial(world: FakeWorld, androidId: string) {
   expect(r.status).toBe(200);
 }
 
+async function startFree(world: FakeWorld, androidId: string) {
+  await world.addIntegrity(`ftok-${androidId}`, androidId);
+  const r = await call(world, "/v1/free", { androidId, integrityToken: `ftok-${androidId}` });
+  expect(r.status).toBe(200);
+}
+
 async function buy(world: FakeWorld, token: string, o: Parameters<FakeWorld["addPurchase"]>[1] = {}, body: Record<string, unknown> = {}) {
   world.addPurchase(token, o);
   const r = await call(world, "/v1/subscription", { purchaseToken: token, ...body });
@@ -49,7 +55,7 @@ describe("customer emails", () => {
     const { report, text } = await nextRun(world);
     expect(report).toEqual({ lines: 1, emailed: true, subject: "Transmit: 1 free week started" });
     expect(text).toContain("- 2026-11-18 12:01 UTC: A free week started.");
-    expect(text).toContain("Now: 0 paying subscribers; 1 free week running; 1 free week started today (UTC).");
+    expect(text).toContain("Now: 0 paying subscribers; 0 free users (0 new today, UTC); 1 free week still running on an older app version.");
     expect(text).not.toMatch(/a1|itok|sk-or|hash/);
     expect((await nextRun(world)).report.lines).toBe(0);
 
@@ -59,7 +65,7 @@ describe("customer emails", () => {
     const end = await nextRun(world);
     expect(end.report.subject).toBe("Transmit: 1 free week ended");
     expect(end.text).toContain("A free week ended without a subscription.");
-    expect(end.text).toContain("0 free weeks running");
+    expect(end.text).toContain("Now: 0 paying subscribers; 0 free users (0 new today, UTC).");
   });
 
   it("reports a new subscriber, and the free week it came from", async () => {
@@ -70,7 +76,28 @@ describe("customer emails", () => {
     const { report, text } = await nextRun(world);
     expect(report.subject).toBe("Transmit: 1 new subscriber, 1 free week converted");
     expect(text).toContain("- 2026-11-18 13:00 UTC: New subscriber: Transmit.\n- 2026-11-18 13:00 UTC: A free week turned into a subscription.");
-    expect(text).toContain("Now: 1 paying subscriber (Transmit 1); 0 free weeks running;");
+    expect(text).toContain("Now: 1 paying subscriber (Transmit 1); 0 free users (0 new today, UTC).");
+    expect((await nextRun(world)).report.lines).toBe(0);
+  });
+
+  it("reports new free users, earlier ones who moved over, and those who subscribe", async () => {
+    const world = await ready();
+    await startTrial(world, "a1");
+    await nextRun(world);
+    await startFree(world, "a1"); // the running free week's device updated the app
+    await startFree(world, "b2");
+    const { report, text } = await nextRun(world);
+    // The free week the plan replaced isn't reported as ended.
+    expect(report).toMatchObject({ lines: 2, subject: "Transmit: 1 new free user, 1 earlier user on the free plan" });
+    expect(text).toContain("- 2026-11-18 13:00 UTC: Someone from an earlier free week is on the free plan now.");
+    expect(text).toContain("- 2026-11-18 13:00 UTC: A new free user.");
+    expect(text).toContain("Now: 0 paying subscribers; 2 free users (2 new today, UTC).");
+    expect(text).not.toMatch(/a1|b2|itok|sk-or|hash/);
+
+    await buy(world, "t1", {}, { androidId: "b2" });
+    const sub = await nextRun(world);
+    expect(sub.report.subject).toBe("Transmit: 1 new subscriber, 1 free user subscribed");
+    expect(sub.text).toContain("Now: 1 paying subscriber (Transmit 1); 1 free user (2 new today, UTC).");
     expect((await nextRun(world)).report.lines).toBe(0);
   });
 

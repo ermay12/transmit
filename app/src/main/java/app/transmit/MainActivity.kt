@@ -81,7 +81,7 @@ sealed interface NavRequest {
     /** A share sent straight to a conversation: its shortcut was picked in the system share sheet. */
     data class ShareToThread(val threadId: Long, val share: Share) : NavRequest
     data class PickRecipient(val share: Share) : NavRequest
-    /** From a trial or subscription notification. */
+    /** From a subscription notification. */
     data object Plans : NavRequest
 }
 
@@ -335,11 +335,11 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
         initial?.let { handle(it) }
         requests.collect { handle(it) }
     }
-    // A trial or subscription that ends while the app is open brings up the plans straight away, in RCS mode. In SMS
+    // A subscription that ends while the app is open, with no free plan to go on with, brings up the plans in RCS mode. In SMS
     // mode Transmit is the phone's texting app, so nothing gets in the way of texting: the inbox's banner offers them.
     val ended by c.access.pendingEnd.collectAsStateWithLifecycle()
     LaunchedEffect(ended) {
-        if (ended != null) {
+        if (ended) {
             if (Roots.plansOpenOnEnd(c.modes.state.value)) nav.navigate(Routes.PLANS) { launchSingleTop = true }
             c.access.acknowledgeEnd()
         }

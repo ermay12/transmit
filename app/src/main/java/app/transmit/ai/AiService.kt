@@ -56,7 +56,7 @@ class AiService(
         return client
     }
 
-    /** OpenRouter with Transmit's managed key, for trial and subscription users. */
+    /** OpenRouter with Transmit's managed key, for the free plan and subscriptions. */
     fun managedClient(key: String): AiClient =
         clients.getOrPut("MANAGED:${key.hashCode()}") { managedOverride(key) ?: OpenAiCompatClient(ProviderType.OPENROUTER, key, OPENROUTER_URL, http) }
 

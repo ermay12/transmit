@@ -85,7 +85,7 @@ import app.transmit.ui.access.AiBlockDialog
 import app.transmit.ai.AiBlock
 import app.transmit.ui.access.TranslationOffStrip
 import app.transmit.ui.access.TurnOnTranslationSheet
-import app.transmit.ui.access.TrialUi
+import app.transmit.ui.access.TurnOnUi
 import app.transmit.ui.components.Avatar
 import app.transmit.ui.components.DemoTag
 import app.transmit.ui.components.Times
@@ -122,7 +122,7 @@ fun ChatScreen(
     val link by vm.link.collectAsStateWithLifecycle()
     val script by vm.script.collectAsStateWithLifecycle()
     val access by vm.access.collectAsStateWithLifecycle()
-    val trial by vm.trial.state.collectAsStateWithLifecycle()
+    val turnOn by vm.turnOn.state.collectAsStateWithLifecycle()
     val offStrip by vm.offStrip.collectAsStateWithLifecycle()
     val translationOff by vm.translationOff.collectAsStateWithLifecycle()
     val search by vm.search.state.collectAsStateWithLifecycle()
@@ -199,8 +199,8 @@ fun ChatScreen(
             if (offStrip) {
                 TranslationOffStrip(
                     canBuy = vm.canBuy,
-                    starting = trial == TrialUi.Starting,
-                    onAction = { if (vm.canBuy) vm.startTrialFromStrip() else openPlayListing(context) },
+                    starting = turnOn == TurnOnUi.Starting,
+                    onAction = { if (vm.canBuy) vm.turnOnFromStrip() else openPlayListing(context) },
                     onDismiss = vm::dismissOffStrip,
                 )
             }
@@ -367,19 +367,19 @@ fun ChatScreen(
         null -> Unit
     }
 
-    // An AI call ran this month's AI out: say so, and what's next, once per allowance period.
+    // An AI call ran this month's AI, or this week's translations, out: say so, and what's next, once per allowance period.
     val usedUpPrompt by vm.usedUpPrompt.collectAsStateWithLifecycle()
     LaunchedEffect(usedUpPrompt, budgetPrompt == null) { usedUpPrompt?.let(vm::showUsedUpPrompt) }
     budgetPrompt?.let { prompt ->
-        val close = { vm.budgetPrompt.value = null; vm.trial.reset() }
+        val close = { vm.budgetPrompt.value = null; vm.turnOn.reset() }
         val a = access
         // No AI set up, or it ended: the sheet that turns translation on, whichever translate action led here.
-        if (a != null && !a.canUseAi && (prompt.block == AiBlock.NotSetUp || prompt.block is AiBlock.Ended)) {
+        if (a != null && !a.canUseAi && (prompt.block == AiBlock.NotSetUp || prompt.block == AiBlock.Ended)) {
             TurnOnTranslationSheet(
                 access = a,
                 canBuy = vm.canBuy,
-                trial = trial,
-                onStartTrial = { vm.trial.start { close(); prompt.retry() } },
+                turnOn = turnOn,
+                onTurnOn = { vm.turnOn.start { close(); prompt.retry() } },
                 onPlans = { close(); onPlans() },
                 onOwnKey = { close(); onOwnKey() },
                 onDismiss = close,
@@ -388,8 +388,8 @@ fun ChatScreen(
         }
         AiBlockDialog(
             block = prompt.block,
-            trial = trial,
-            onStartTrial = { vm.trial.start { close(); prompt.retry() } },
+            turnOn = turnOn,
+            onTurnOn = { vm.turnOn.start { close(); prompt.retry() } },
             onPlans = { close(); onPlans() },
             onOwnKey = { close(); onOwnKey() },
             onAllowOnce = { close(); prompt.retry() },

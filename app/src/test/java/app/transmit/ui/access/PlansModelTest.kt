@@ -3,7 +3,6 @@ package app.transmit.ui.access
 import app.transmit.TestStrings
 import app.transmit.UiText
 import app.transmit.access.AiAccess
-import app.transmit.access.EndReason
 import app.transmit.access.PlanSwitch
 import app.transmit.access.Tier
 import org.junit.Assert.assertEquals
@@ -74,7 +73,7 @@ class PlansModelTest {
         // Another device has the key: no switch from here.
         assertNull(PlansModel.of(AiAccess.Subscribed(Tier.PLUS, ends, inUseElsewhere = true)).switchAt)
 
-        for (a in listOf(null, AiAccess.None, AiAccess.Trial(ends), AiAccess.Ended(EndReason.SUBSCRIPTION_ENDED))) {
+        for (a in listOf(null, AiAccess.None, AiAccess.Free, AiAccess.Ended)) {
             assertEquals(PlansAction.SUBSCRIBE, PlansModel.of(a).action)
             assertNull(PlansModel.of(a).note)
         }

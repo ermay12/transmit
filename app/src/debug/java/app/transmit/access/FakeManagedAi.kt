@@ -9,8 +9,7 @@ import kotlinx.coroutines.delay
 
 /**
  * Debug builds: OpenRouter for the fake backend's dummy key ([FakeAccessBackend.DUMMY_KEY]), so that key never leaves
- * the device. OpenRouter refuses it, and a refused trial key means the trial is over: the first translation used to end
- * every debug trial at once. Translations come back after a pause, as over a network: the demo's sample lines in
+ * the device, where OpenRouter would refuse it. Translations come back after a pause, as over a network: the demo's sample lines in
  * Spanish, anything else marked with "≈". Other requests (the tutor, a draft's translation) fail as a service problem
  * does. Nothing is spent.
  */

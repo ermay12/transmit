@@ -40,23 +40,24 @@ class WorkerApiTest {
 
     private fun body() = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
 
-    private fun trial(): AccessResult = runBlocking { api.trial("9774d56d682e549c", "tok").toResult(WorkerApi::trialGrant) }
+    private fun free(): AccessResult = runBlocking { api.free("9774d56d682e549c", "tok").toResult(WorkerApi::freeGrant) }
     private fun sub(): AccessResult = runBlocking { api.subscription("ptok", "transmit_monthly", "kh", null).toResult { WorkerApi.subscriptionGrant(it, "ptok") } }
 
     private fun AccessResult.error() = (this as AccessResult.Failed).error
 
     @Test
-    fun aTrialGrantIsReadWithItsExpiry() {
-        reply(200, """{"kind":"trial","key":"sk-or-v1-x","keyHash":"f01d","allowanceUsd":0.5,"remainingUsd":0.31,"expiresAt":"2026-11-25T19:30:00Z","restored":true}""")
-        val g = (trial() as AccessResult.Granted).grant
-        assertEquals(Entitlement.Trial(Instant.parse("2026-11-25T19:30:00Z").toEpochMilli()), g.entitlement)
+    fun aFreeGrantIsReadWithWhatsLeftOfTheWeek() {
+        reply(200, """{"kind":"free","key":"sk-or-v1-x","keyHash":"f01d","allowanceUsd":0.5,"remainingUsd":0.31,"resetsAt":"2026-12-21T00:00:00Z","restored":true}""")
+        val g = (free() as AccessResult.Granted).grant
+        assertEquals(Entitlement.Free(), g.entitlement)
+        assertTrue(g.restored)
         assertEquals("sk-or-v1-x", g.key)
         assertEquals("f01d", g.keyHash)
         assertEquals(0.5, g.allowanceUsd, 1e-9)
         assertEquals(0.31, g.remainingUsd, 1e-9)
 
         val req = server.takeRequest()
-        assertEquals("/v1/trial", req.path)
+        assertEquals("/v1/free", req.path)
         assertEquals("POST", req.method)
         assertTrue(req.getHeader("Content-Type").orEmpty().startsWith("application/json"))
         val sent = Json.parseToJsonElement(req.body.readUtf8()).jsonObject
@@ -143,8 +144,8 @@ class WorkerApiTest {
 
     @Test
     fun aGrantMissingWhatItNeedsIsAServiceProblem() {
-        reply(200, """{"kind":"trial","keyHash":"f01d","allowanceUsd":0.5,"expiresAt":"2026-11-25T19:30:00Z"}""")
-        assertEquals(AccessErrorCode.SERVICE, trial().error().code)
+        reply(200, """{"kind":"free","keyHash":"f01d","allowanceUsd":0.5,"resetsAt":"2026-12-21T00:00:00Z"}""")
+        assertEquals(AccessErrorCode.SERVICE, free().error().code)
         reply(200, """{"kind":"subscription","productId":"something_else","keyHash":"x","newKey":false,"allowanceUsd":4.5}""")
         assertEquals(AccessErrorCode.SERVICE, sub().error().code)
         reply(200, """{"kind":"subscription","productId":"transmit_plus","keyHash":"x","newKey":true,"allowanceUsd":9}""")
@@ -152,29 +153,23 @@ class WorkerApiTest {
     }
 
     @Test
-    fun trialErrorsMapToTheirPlainLanguageReason() {
-        fun code(body: String, status: Int = 403) = run { reply(status, body); trial().error() }
+    fun freePlanErrorsMapToTheirPlainLanguageReason() {
+        fun code(body: String, status: Int = 403) = run { reply(status, body); free().error() }
         assertEquals(AccessErrorCode.DEVICE_NOT_SUPPORTED, code("""{"error":"integrity_failed","reason":"device_integrity"}""").code)
         assertEquals(AccessErrorCode.NOT_FROM_PLAY, code("""{"error":"integrity_failed","reason":"app_not_recognized"}""").code)
         assertEquals(AccessErrorCode.NOT_FROM_PLAY, code("""{"error":"integrity_failed","reason":"unlicensed"}""").code)
         for (reason in listOf("token_invalid", "wrong_package", "request_hash_mismatch", "token_expired")) {
             assertEquals(reason, AccessErrorCode.SERVICE, code("""{"error":"integrity_failed","reason":"$reason"}""").code)
         }
-        assertEquals(AccessErrorCode.TRIAL_ALREADY_USED, code("""{"error":"trial_already_used"}""", 409).code)
         assertEquals(AccessErrorCode.SERVICE, code("""{"error":"bad_request"}""", 400).code)
 
-        val full = code("""{"error":"trial_capacity_reached","retryAfterSeconds":7200}""", 429)
-        assertEquals(AccessErrorCode.TRIALS_FULL, full.code)
-        assertEquals(7_200_000L, full.retryAfterMs)
-        assertFalse(full.retryable)
-        // Only the header: still read.
-        reply(429, """{"error":"trial_capacity_reached"}""", retryAfter = "60")
-        assertEquals(60_000L, trial().error().retryAfterMs)
-
         // Too many calls from this network: its own reason, and the wait.
-        val limited = code("""{"error":"rate_limited","message":"x","retryAfterSeconds":60}""", 429)
+        val limited = code("""{"error":"rate_limited","message":"x","retryAfterSeconds":7200}""", 429)
         assertEquals(AccessErrorCode.RATE_LIMITED, limited.code)
-        assertEquals(60_000L, limited.retryAfterMs)
+        assertEquals(7_200_000L, limited.retryAfterMs)
+        // Only the header: still read.
+        reply(429, """{"error":"rate_limited"}""", retryAfter = "60")
+        assertEquals(60_000L, free().error().retryAfterMs)
     }
 
     @Test
@@ -188,7 +183,7 @@ class WorkerApiTest {
         assertEquals(AccessErrorCode.PAYMENT_PROBLEM, result("""{"error":"purchase_not_active","state":"on_hold"}""").error().code)
         assertEquals(AccessErrorCode.PAYMENT_PROBLEM, result("""{"error":"purchase_not_active","state":"paused"}""").error().code)
         for (state in listOf("expired", "canceled_pending", "refunded")) {
-            assertEquals(state, AccessResult.Ended(EndReason.SUBSCRIPTION_ENDED), result("""{"error":"purchase_not_active","state":"$state"}"""))
+            assertEquals(state, AccessResult.Ended, result("""{"error":"purchase_not_active","state":"$state"}"""))
         }
         // The caller swaps in the newer token first; reaching resultFor with it is unexpected.
         assertEquals(AccessErrorCode.SERVICE, result("""{"error":"purchase_not_active","state":"replaced"}""").error().code)
@@ -230,7 +225,7 @@ class WorkerApiTest {
     @Test
     fun noConnectionIsNetwork() {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
-        val e = trial().error()
+        val e = free().error()
         assertEquals(AccessErrorCode.NETWORK, e.code)
         assertTrue(e.retryable)
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))

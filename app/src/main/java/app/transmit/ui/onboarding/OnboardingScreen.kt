@@ -58,7 +58,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -71,8 +70,8 @@ import app.transmit.ui.modes.rememberSmsRoleRequest
 import app.transmit.ui.access.GetOnPlay
 import app.transmit.ui.access.PrivacyNote
 import app.transmit.ui.access.managedAiDisclosure
-import app.transmit.ui.access.TrialFailure
-import app.transmit.ui.access.TrialUi
+import app.transmit.ui.access.TurnOnFailure
+import app.transmit.ui.access.TurnOnUi
 import app.transmit.ui.components.LanguagePickerDialog
 import app.transmit.ui.settings.LevelSelector
 import app.transmit.ui.settings.OwnKeyDialog
@@ -80,8 +79,8 @@ import app.transmit.ui.settings.SettingsViewModel
 
 /**
  * Two steps: what you're practicing, then "Make Transmit your texting app" (Android's default-SMS-app dialog). Once
- * Transmit holds the role, the free week starts on its own and the inbox opens. "Use RCS with Google Messages instead"
- * swaps step 2 for pairing, which ends the same way. Only if no AI can start (the free week fails, or this copy isn't
+ * Transmit holds the role, translation turns on by itself (the free plan) and the inbox opens. "Use RCS with Google Messages instead"
+ * swaps step 2 for pairing, which ends the same way. Only if it can't be turned on (it failed, or this copy isn't
  * from Play) does a third step offer the other ways to turn translation on. The role brings contacts and notifications
  * with it; in RCS mode they're asked for later, where they're needed (New chat and Home's banner). The step is
  * saveable, so it survives the trips to Android's dialog, Settings, the pairing screen and the demo, and rotation; an
@@ -91,7 +90,7 @@ import app.transmit.ui.settings.SettingsViewModel
 @Composable
 fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> Unit, onDemo: () -> Unit, onDone: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val trial by vm.trial.state.collectAsStateWithLifecycle()
+    val turnOn by vm.turnOn.state.collectAsStateWithLifecycle()
     val access by vm.access.collectAsStateWithLifecycle()
     val mode by vm.mode.collectAsStateWithLifecycle()
     var step by rememberSaveable { mutableIntStateOf(OnboardingSteps.first(vm.mode.value)) }
@@ -101,7 +100,7 @@ fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> U
     // Set when the user asks for the role, so it moves on once Transmit holds it, however it comes back: Android's
     // dialog, Settings' Default apps, or a later open of the app.
     var roleRequested by rememberSaveable { mutableStateOf(OnboardingSteps.resumesSetUp(vm.mode.value)) }
-    // The free week is being started after pairing: its answer either finishes onboarding or opens step 3.
+    // Translation is being turned on after pairing: the answer either finishes onboarding or opens step 3.
     var settingUp by rememberSaveable { mutableStateOf(false) }
     val requestRole = rememberSmsRoleRequest(from = "onboarding")
     val s = settings ?: return
@@ -114,16 +113,16 @@ fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> U
         vm.setOnboarded()
         onDone()
     }
-    /** Paired, or the role granted: AI the app already has, or the free week, or step 3 when neither can be. */
+    /** Paired, or the role granted: AI the app already has, or the free plan, or step 3 when neither can be. */
     fun setUp() {
         val a = vm.access.value
         when {
-            a?.isManaged == true -> finish(if (a is AiAccess.Trial) "trial" else "plan")
+            a?.isManaged == true -> finish(if (a == AiAccess.Free) "free" else "plan")
             a == AiAccess.Byok -> finish("own_key")
             !vm.canBuy -> step = OnboardingSteps.TRANSLATION
             else -> {
                 settingUp = true
-                vm.trial.start()
+                vm.turnOn.start()
             }
         }
     }
@@ -140,19 +139,19 @@ fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> U
             setUp()
         }
     }
-    // Restored after Android ended the process mid-request: nothing is starting the free week now, so Continue returns.
+    // Restored after Android ended the process mid-request: nothing is turning translation on now, so Continue returns.
     LaunchedEffect(Unit) {
-        if (settingUp && vm.trial.state.value == TrialUi.Idle && vm.access.value?.isManaged != true) settingUp = false
+        if (settingUp && vm.turnOn.state.value == TurnOnUi.Idle && vm.access.value?.isManaged != true) settingUp = false
     }
-    LaunchedEffect(settingUp, trial, access) {
+    LaunchedEffect(settingUp, turnOn, access) {
         if (!settingUp) return@LaunchedEffect
         val a = access
         when {
             a?.isManaged == true -> {
                 settingUp = false
-                finish(if (a is AiAccess.Trial) "trial" else "plan")
+                finish(if (a == AiAccess.Free) "free" else "plan")
             }
-            trial is TrialUi.Failed -> {
+            turnOn is TurnOnUi.Failed -> {
                 settingUp = false
                 step = OnboardingSteps.TRANSLATION
             }
@@ -161,7 +160,7 @@ fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> U
     val back = { step = OnboardingSteps.back(step, vm.mode.value) }
     BackHandler(enabled = step > OnboardingSteps.LANGUAGES && !settingUp, onBack = back)
     val dot = OnboardingSteps.dot(step)
-    val busy = settingUp || trial == TrialUi.Starting
+    val busy = settingUp || turnOn == TurnOnUi.Starting
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
         Box(Modifier.fillMaxWidth().height(48.dp)) {
             if (step > OnboardingSteps.LANGUAGES && !settingUp) {
@@ -286,8 +285,7 @@ private fun LanguageCard(label: String, flag: String, name: String, prominent: B
 /**
  * "Make Transmit your texting app": "Continue with SMS" asks Android to make Transmit the default SMS app
  * ([onContinue]); once it is, the screen moves on by itself. The other way is pairing with Google Messages ([onRcs]).
- * [busy] while the free week starts. Play Integrity warms up here, so the free week starts quickly once the role is
- * granted. No note under the button (owner, 2026-12-05): the privacy policy, linked from the store listing and
+ * [busy] while translation is turned on. Play Integrity warms up here, so that goes quickly once the role is granted. No note under the button (owner, 2026-12-05): the privacy policy, linked from the store listing and
  * Settings, says how translation works.
  */
 @Composable
@@ -300,7 +298,7 @@ private fun ColumnScope.TextingAppStep(
     onDemo: () -> Unit,
     onSettings: (() -> Unit)?,
 ) {
-    LaunchedEffect(Unit) { if (vm.canBuy) vm.warmTrial() }
+    LaunchedEffect(Unit) { if (vm.canBuy) vm.warmDeviceCheck() }
     Title(stringResource(R.string.onboarding_sms_title), stringResource(R.string.onboarding_sms_body, s.target.name), onLongPress = onDemo)
     Spacer(Modifier.height(4.dp))
     if (busy) {
@@ -324,7 +322,7 @@ private fun ColumnScope.TextingAppStep(
 /**
  * Pairing, the other way through step 2 ("Use RCS with Google Messages instead"); Back returns to the texting-app
  * step. Connect goes straight to Google's sign-in. Back from pairing it moves on by itself ([onSetUp]); Continue is for
- * coming back to a step that's already paired. [busy] while the free week starts.
+ * coming back to a step that's already paired. [busy] while translation is turned on.
  */
 @Composable
 private fun ColumnScope.PairStep(
@@ -337,8 +335,8 @@ private fun ColumnScope.PairStep(
 ) {
     val bridge by vm.bridge.collectAsStateWithLifecycle()
     val paired = bridge is BridgeState.Connecting || bridge is BridgeState.Connected
-    // Play Integrity takes a moment to get ready; start now so the free week starts quickly once paired.
-    LaunchedEffect(Unit) { if (vm.canBuy) vm.warmTrial() }
+    // Play Integrity takes a moment to get ready; start now so translation turns on quickly once paired.
+    LaunchedEffect(Unit) { if (vm.canBuy) vm.warmDeviceCheck() }
     LaunchedEffect(paired, pairingStarted) {
         if (paired && pairingStarted) onSetUp()
     }
@@ -376,46 +374,42 @@ private fun ColumnScope.PairStep(
 
 @Composable
 private fun ColumnScope.TranslationStep(vm: SettingsViewModel, onPlans: () -> Unit, onFinish: (ai: String) -> Unit) {
-    val trial by vm.trial.state.collectAsStateWithLifecycle()
+    val turnOn by vm.turnOn.state.collectAsStateWithLifecycle()
     val access by vm.access.collectAsStateWithLifecycle()
     var ownKey by remember { mutableStateOf(false) }
-    // The free week started, or a plan was bought on the plans screen.
-    LaunchedEffect(access) { access?.takeIf { it.isManaged }?.let { onFinish(if (it is AiAccess.Trial) "trial" else "plan") } }
-    // Play Integrity takes a moment to get ready; start now so the free week starts quickly.
-    LaunchedEffect(Unit) { if (vm.canBuy) vm.warmTrial() }
+    // Turned on, or a plan was bought on the plans screen.
+    LaunchedEffect(access) { access?.takeIf { it.isManaged }?.let { onFinish(if (it == AiAccess.Free) "free" else "plan") } }
+    // Play Integrity takes a moment to get ready; start now so translation turns on quickly.
+    LaunchedEffect(Unit) { if (vm.canBuy) vm.warmDeviceCheck() }
     Title(stringResource(R.string.turn_on_title), stringResource(R.string.onboarding_translation_body))
     Benefit(Icons.Default.Translate, stringResource(R.string.onboarding_benefit_translate))
     Benefit(Icons.Default.School, stringResource(R.string.onboarding_benefit_tutor))
     Benefit(Icons.Default.Lightbulb, stringResource(R.string.onboarding_benefit_explain))
     Spacer(Modifier.height(28.dp))
-    val failed = trial as? TrialUi.Failed
+    val failed = turnOn as? TurnOnUi.Failed
     // Under the way to turn it on: what happens to messages sent to the AI, and the privacy policy.
     val disclosure = @Composable { PrivacyNote(managedAiDisclosure(), Modifier.fillMaxWidth().padding(top = 12.dp)) }
     if (!vm.canBuy) {
-        // Not installed from Play (a GitHub APK): no free week here. The Play version, then the user's own key.
+        // Not installed from Play (a GitHub APK): no free plan here. The Play version, then the user's own key.
         GetOnPlay(subscribe = false, onOwnKey = { ownKey = true }, buttonHeight = 56.dp)
         PrivacyNote(null, Modifier.fillMaxWidth().padding(top = 4.dp))
     } else if (failed != null) {
-        TrialFailure(failed.error, onSubscribe = onPlans, onOwnKey = { ownKey = true }, onRetry = { vm.trial.start() })
+        TurnOnFailure(failed.error, onSubscribe = onPlans, onOwnKey = { ownKey = true }, onRetry = { vm.turnOn.start() })
         disclosure()
     } else {
         Button(
-            onClick = { vm.trial.start() }, enabled = trial != TrialUi.Starting,
+            onClick = { vm.turnOn.start() }, enabled = turnOn != TurnOnUi.Starting,
             modifier = Modifier.fillMaxWidth().height(56.dp),
         ) {
-            if (trial == TrialUi.Starting) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-            else Text(stringResource(R.string.access_start_trial), style = MaterialTheme.typography.titleMedium)
+            if (turnOn == TurnOnUi.Starting) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+            else Text(stringResource(R.string.access_turn_on), style = MaterialTheme.typography.titleMedium)
         }
-        Text(
-            stringResource(R.string.access_trial_subtext), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        )
         disclosure()
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = { ownKey = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(stringResource(R.string.access_own_key)) }
     }
     TextButton(
-        onClick = { vm.turnOffAi(); onFinish("none") }, enabled = trial != TrialUi.Starting,
+        onClick = { vm.turnOffAi(); onFinish("none") }, enabled = turnOn != TurnOnUi.Starting,
         modifier = Modifier.align(Alignment.CenterHorizontally),
     ) { Text(stringResource(R.string.action_not_now)) }
     if (ownKey) OwnKeyDialog(vm, onDismiss = { ownKey = false }, onDone = { ownKey = false; onFinish("own_key") })

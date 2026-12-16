@@ -34,7 +34,7 @@ class RootsTest {
             if (k && !p) continue
             val root = Roots.of(ModeRules.resolve(r, p, k, stored), o)
             val expected = when {
-                // Ready to text: the inbox, or onboarding still to finish (the free week to start). Leaving SMS mode,
+                // Ready to text: the inbox, or onboarding still to finish (translation to turn on). Leaving SMS mode,
                 // a pairing counts once it's connected.
                 r || (p && (k || stored != TransportMode.SMS)) -> if (o) Root.INBOX else Root.ONBOARDING
                 stored == TransportMode.SMS -> Root.CONNECT_GOOGLE_MESSAGES
@@ -52,7 +52,7 @@ class RootsTest {
         assertEquals(Root.ONBOARDING, open(modes))
     }
 
-    /** Granting the role mid-onboarding doesn't jump to the inbox: onboarding starts the free week first. */
+    /** Granting the role mid-onboarding doesn't jump to the inbox: onboarding turns translation on first. */
     @Test
     fun theRoleGrantedDuringOnboardingStaysInOnboardingUntilItFinishes() {
         val store = FakeStore(TransportMode.NONE)
@@ -65,7 +65,7 @@ class RootsTest {
         assertEquals(AppMode.SMS, modes.state.value)
     }
 
-    /** Left after granting the role, before the free week started; back days later (a new process): onboarding again. */
+    /** Left after granting the role, before translation was turned on; back days later (a new process): onboarding again. */
     @Test
     fun leavingOnboardingAfterTheRoleComesBackToOnboarding() {
         val store = FakeStore(TransportMode.NONE)
@@ -202,9 +202,9 @@ class RootsTest {
         for (mode in AppMode.entries - AppMode.SMS) assertFalse(Roots.rcsBanner(mode))
     }
 
-    /** After the free week, SMS mode keeps texting: the plans never open by themselves over the inbox or a chat. */
+    /** After a subscription, SMS mode keeps texting: the plans never open by themselves over the inbox or a chat. */
     @Test
-    fun theFreeWeekEndingOpensThePlansOnlyOutsideSmsMode() {
+    fun aSubscriptionEndingOpensThePlansOnlyOutsideSmsMode() {
         assertFalse(Roots.plansOpenOnEnd(AppMode.SMS))
         // RCS mode keeps today's behavior.
         assertTrue(Roots.plansOpenOnEnd(AppMode.RCS))

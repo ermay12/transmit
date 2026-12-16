@@ -198,7 +198,7 @@ class PlanChangeCallsTest {
     @Test
     fun aNewSubscriptionAfterOneEndedIsOneWorkerCall() = runBlocking {
         holding(Tier.STANDARD, "old-0")
-        access.markEnded(EndReason.SUBSCRIPTION_ENDED)
+        access.markEnded()
         play.owned = emptyList()
         now += 60_000
         answer("new-3", json(200, """{"kind":"subscription","productId":"transmit_monthly","basePlanId":"monthly","state":"active","key":"sk-or-v1-new","keyHash":"nh","newKey":true,"allowanceUsd":4.5,"remainingUsd":4.5,"allowanceRenewed":true,"periodEndsAt":"$ends","autoRenewing":true}"""))
@@ -242,8 +242,8 @@ class PlanChangeCallsTest {
         assertEquals("plus-2", access.purchaseToken())
     }
 
-    private object NoAttestation : TrialAttestation {
-        override suspend fun token(requestHash: String) = error("no trial here")
+    private object NoAttestation : DeviceAttestation {
+        override suspend fun token(requestHash: String) = error("no free plan here")
     }
 
     private class Play : Storefront {

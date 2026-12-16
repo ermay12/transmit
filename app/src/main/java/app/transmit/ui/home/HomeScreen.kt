@@ -78,7 +78,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -111,9 +110,8 @@ import app.transmit.ui.access.AiBlockDialog
 import app.transmit.ui.access.AllowanceBannerContent
 import app.transmit.ui.access.BannerAction
 import app.transmit.ui.access.BannerDismiss
-import app.transmit.ui.access.TrialUi
+import app.transmit.ui.access.TurnOnUi
 import app.transmit.ui.access.allowanceBanner
-import app.transmit.ui.access.freeWeekBanner
 import app.transmit.ui.access.openPlayListing
 import app.transmit.ui.components.Avatar
 import app.transmit.ui.components.DemoTag
@@ -158,14 +156,12 @@ fun HomeScreen(
 ) {
     val demo = onExitDemo != null
     val items by vm.filtered.collectAsStateWithLifecycle()
-    val trial by vm.trial.state.collectAsStateWithLifecycle()
+    val turnOn by vm.turnOn.state.collectAsStateWithLifecycle()
     val access by vm.access.collectAsStateWithLifecycle()
     val allowance by vm.allowance.collectAsStateWithLifecycle()
     val warningDismissed by vm.warningDismissed.collectAsStateWithLifecycle()
     val offBannerDismissed by vm.offBannerDismissed.collectAsStateWithLifecycle()
-    val freeWeekNoticeDismissed by vm.freeWeekNoticeDismissed.collectAsStateWithLifecycle()
-    // For the free-week notice, which depends on the day: read again each time Home comes back.
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val usedUpDismissed by vm.usedUpDismissed.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
     val link by vm.link.collectAsStateWithLifecycle()
     val paired = link.linked
@@ -226,7 +222,6 @@ fun HomeScreen(
         vm.refresh()
         vm.reconcileAllowance()
         alertsOn = Permissions.messageAlertsOn(context)
-        now = System.currentTimeMillis()
         onPauseOrDispose { }
     }
     BackHandler(enabled = selection.isNotEmpty()) { vm.clearSelection() }
@@ -292,15 +287,12 @@ fun HomeScreen(
                     when (b.dismiss) {
                         BannerDismiss.TRANSLATION_OFF -> offBannerDismissed
                         BannerDismiss.NEARLY_USED_UP -> warningDismissed
-                        BannerDismiss.FREE_WEEK_DAYS -> freeWeekNoticeDismissed != null
-                        BannerDismiss.FREE_WEEK_LAST_DAY -> freeWeekNoticeDismissed == "last"
+                        BannerDismiss.WEEK_USED_UP -> usedUpDismissed
                         null -> false
                     }
                 }
-                val banner = allowanceBanner(access, allowance, vm.canBuy)?.takeUnless(dismissed)
-                    ?: freeWeekBanner(access, now, vm.canBuy)?.takeUnless(dismissed)
-                banner?.let { b ->
-                    val starting = b.does == BannerAction.START_TRIAL && trial == TrialUi.Starting
+                allowanceBanner(access, allowance, vm.canBuy)?.takeUnless(dismissed)?.let { b ->
+                    val starting = b.does == BannerAction.TURN_ON && turnOn == TurnOnUi.Starting
                     StatusBanner(
                         if (access == AiAccess.None) Icons.Default.Translate else Icons.Default.AutoAwesome,
                         b.title.string(), b.body?.string(),
@@ -308,7 +300,7 @@ fun HomeScreen(
                         when (b.does) {
                             BannerAction.PLANS -> onPlans
                             BannerAction.USE_HERE -> vm::useSubscriptionHere
-                            BannerAction.START_TRIAL -> ({ vm.trial.start() })
+                            BannerAction.TURN_ON -> ({ vm.turnOn.start() })
                             BannerAction.GET_PLAY -> ({ openPlayListing(context) })
                         }.takeIf { b.action != null },
                         onDismiss = b.dismiss?.let { kind -> { vm.dismissBanner(kind) } },
@@ -372,16 +364,16 @@ fun HomeScreen(
         }
     }
 
-    // The free week couldn't start from the banner: why, and the other ways to turn translation on.
-    (trial as? TrialUi.Failed)?.let { failed ->
+    // Translation couldn't be turned on from the banner: why, and the other ways to turn it on.
+    (turnOn as? TurnOnUi.Failed)?.let { failed ->
         AiBlockDialog(
             AiBlock.NotSetUp, failed,
-            onStartTrial = { vm.trial.start() },
-            onPlans = { vm.trial.reset(); onPlans() },
-            onOwnKey = { vm.trial.reset(); onOwnKey() },
+            onTurnOn = { vm.turnOn.start() },
+            onPlans = { vm.turnOn.reset(); onPlans() },
+            onOwnKey = { vm.turnOn.reset(); onOwnKey() },
             onAllowOnce = {},
             onUseHere = {},
-            onDismiss = vm.trial::reset,
+            onDismiss = vm.turnOn::reset,
             canBuy = vm.canBuy,
         )
     }
@@ -389,7 +381,7 @@ fun HomeScreen(
     // Transmit has alerted to a text, and Google Messages most likely did too: once, how to stop the second one.
     // Not during a selection, nor over another dialog.
     settings?.let { s ->
-        val free = selection.isEmpty() && trial !is TrialUi.Failed && !confirmDelete
+        val free = selection.isEmpty() && turnOn !is TurnOnUi.Failed && !confirmDelete
         // Only where Google Messages alerts to each text too (RCS mode), not where Transmit is the texting app.
         val alongside = paired && vm.capabilities.doubleAlerts
         if (free && GoogleMessagesAlerts.offerTip(alertedBeforeVisit, visitSettled, s.doubleAlertsTipSeen, alertsOn, alongside, demo, googleMessagesInstalled)) {

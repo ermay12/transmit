@@ -1,7 +1,6 @@
 package app.transmit.ai
 
 import app.transmit.access.AiAccess
-import app.transmit.access.EndReason
 import app.transmit.access.Tier
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -14,7 +13,7 @@ import org.junit.Test
 /** Dollar budgets are BYOK's; managed modes answer only to the allowance; no AI set up blocks everything. */
 class AiGateTest {
     private val over = BudgetStatus.GlobalExceeded(spent = 12.0, limit = 10.0)
-    private val trial = AiAccess.Trial(Long.MAX_VALUE)
+    private val free = AiAccess.Free
     private val standard = AiAccess.Subscribed(Tier.STANDARD, null)
 
     private fun check(access: AiAccess, override: Boolean = false, usedUp: Boolean = false, budget: BudgetStatus = BudgetStatus.Ok) = runBlocking {
@@ -36,7 +35,7 @@ class AiGateTest {
         val block = runBlocking { AiGate.check(standard, false, { false }, { budgetAsked = true; over }) }
         assertNull(block)
         assertFalse(budgetAsked)
-        assertNull(check(trial, budget = over))
+        assertNull(check(free, budget = over))
     }
 
     @Test
@@ -45,14 +44,14 @@ class AiGateTest {
         assertEquals(AiBlock.AllowanceUsedUp(standard), block)
         assertFalse(block!!.canAllowOnce)
         assertEquals("You've used this month's AI.", TestStrings.resolve(block.message))
-        assertEquals("Your free week has ended.", TestStrings.resolve(check(trial, usedUp = true)!!.message))
+        assertEquals("You've used this week's translations.", TestStrings.resolve(check(free, usedUp = true)!!.message))
     }
 
     @Test
     fun noAiOrAnEndedPlanBlocksWithoutAskingAnything() {
         val none = runBlocking { AiGate.check(AiAccess.None, true, { error("not asked") }, { error("not asked") }) }
         assertEquals(AiBlock.NotSetUp, none)
-        assertEquals(AiBlock.Ended(EndReason.TRIAL_EXPIRED), check(AiAccess.Ended(EndReason.TRIAL_EXPIRED), override = true))
+        assertEquals(AiBlock.Ended, check(AiAccess.Ended, override = true))
     }
 
     @Test
@@ -66,7 +65,7 @@ class AiGateTest {
             AiException("Network error talking to OpenRouter.", AiException.Kind.NETWORK),
             AiException("The model declined to process this message.", AiException.Kind.REFUSAL),
         )
-        for (access in listOf(trial, standard, AiAccess.None, AiAccess.Ended(EndReason.SUBSCRIPTION_ENDED))) {
+        for (access in listOf(free, standard, AiAccess.None, AiAccess.Ended)) {
             for (e in errors) {
                 val text = TestStrings.resolve(AiMessages.describe(e, access))
                 for (word in listOf("key", "model", "Settings", "OpenRouter", "$")) assertFalse("$text mentions $word", text.contains(word, ignoreCase = true))
@@ -80,14 +79,11 @@ class AiGateTest {
     @Test
     fun blockedCallsSayWhatStoppedInPlainWords() {
         val texts = listOf(
-            AiBlock.NotSetUp, AiBlock.InUseElsewhere, AiBlock.AllowanceUsedUp(trial), AiBlock.AllowanceUsedUp(standard),
-            AiBlock.Ended(EndReason.TRIAL_EXPIRED), AiBlock.Ended(EndReason.TRIAL_USED_UP), AiBlock.Ended(EndReason.SUBSCRIPTION_ENDED),
+            AiBlock.NotSetUp, AiBlock.InUseElsewhere, AiBlock.AllowanceUsedUp(free), AiBlock.AllowanceUsedUp(standard), AiBlock.Ended,
         ).map { TestStrings.resolve(it.message) }
         for (text in texts) for (word in listOf("key", "model", "Settings", "OpenRouter", "$", "trial")) {
             assertFalse("$text mentions $word", text.contains(word, ignoreCase = true))
         }
-        // The free week ends one way, whether its days or its AI ran out.
-        assertEquals(setOf("Your free week has ended."), setOf(texts[2], texts[4], texts[5]))
         // BYOK budgets keep their dollars.
         assertEquals("Monthly AI budget reached ($1.00 of $1.00).", TestStrings.resolve(AiBlock.Budget(BudgetStatus.GlobalExceeded(1.0, 1.0)).message))
     }

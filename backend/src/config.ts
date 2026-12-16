@@ -11,6 +11,7 @@ export interface Env {
   PACKAGE_NAME: string;
   OPENROUTER_WORKSPACE_ID: string;
   KEY_NAME_PREFIX: string;
+  FREE_WEEKLY_USD: string | number;
   TRIAL_ALLOWANCE_USD: string | number;
   TRIAL_DAYS: string | number;
   TRIAL_DAILY_BUDGET_USD: string | number;
@@ -38,10 +39,12 @@ export interface Config {
   packageName: string;
   workspaceId: string;
   keyNamePrefix: string;
+  /** The free plan's AI allowance per week (Monday to Sunday, UTC). */
+  freeWeeklyUsd: number;
   trialAllowanceUsd: number;
   trialDurationMs: number;
   trialDailyBudgetUsd: number;
-  /** /v1/trial calls one IPv4 address or IPv6 /64 may make per UTC day. */
+  /** /v1/free and /v1/trial calls one IPv4 address or IPv6 /64 may make per UTC day. */
   trialCallsPerIpPerDay: number;
   /** Allowance per billing period, by "productId/basePlanId" or "productId". */
   planAllowances: Record<string, number>;
@@ -77,6 +80,7 @@ export function loadConfig(env: Env): Config {
     packageName: str("PACKAGE_NAME", env.PACKAGE_NAME),
     workspaceId: str("OPENROUTER_WORKSPACE_ID", env.OPENROUTER_WORKSPACE_ID),
     keyNamePrefix: str("KEY_NAME_PREFIX", env.KEY_NAME_PREFIX),
+    freeWeeklyUsd: num("FREE_WEEKLY_USD", env.FREE_WEEKLY_USD, { max: 100 }),
     trialAllowanceUsd: num("TRIAL_ALLOWANCE_USD", env.TRIAL_ALLOWANCE_USD, { max: 100 }),
     trialDurationMs: num("TRIAL_DAYS", env.TRIAL_DAYS, { min: 0.001, max: 365 }) * 86_400_000,
     trialDailyBudgetUsd: num("TRIAL_DAILY_BUDGET_USD", env.TRIAL_DAILY_BUDGET_USD, { max: 100_000 }),
@@ -96,7 +100,7 @@ export interface AlertConfig {
   minCreditsUsd: number;
   /** Alert when OpenRouter's spend since the UTC day began is above this. */
   dailySpendUsd: number;
-  /** Alert when /v1/trial calls today (each can cost a Play Integrity check) reach this. */
+  /** Alert when /v1/free and /v1/trial calls today (each can cost a Play Integrity check) reach this. */
   integrityChecks: number;
   /** The model the Transmit Customers workspace allows, checked for a working zero-data-retention host. */
   model: string;

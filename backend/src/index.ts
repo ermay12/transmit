@@ -1,4 +1,4 @@
-// Transmit backend: trial keys, Play subscription keys, and the job that keeps
+// Transmit backend: free-plan and trial keys, Play subscription keys, and the job that keeps
 // them in step with Google Play. See API.md for the contract with the app.
 
 import { ALERT_CRON, JOB_RUN_ROW, recordEvent, runAlerts, type AlertReport } from "./alerts";
@@ -6,6 +6,7 @@ import { type Env, loadConfig } from "./config";
 import { makeCtx, defaultDeps, type Deps } from "./context";
 import { Budget, runScheduled, type CronReport } from "./cron";
 import { dataKeys } from "./crypto";
+import { handleFree } from "./free";
 import { HOME_HTML, PRIVACY_HTML, TERMS_HTML } from "./generated/pages";
 import { ApiError, errorResponse, html, json, log } from "./http";
 import { checkPerMinute, networkKey } from "./ratelimit";
@@ -53,6 +54,14 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   "/v1/health": { GET: async () => json({ ok: true }) },
   // For the outside watchdog (.github/workflows/watchdog.yml): 503 when a scheduled job hasn't run lately.
   "/v1/health/jobs": { GET: async (_req, env, deps) => jobsHealth(env, deps.now()) },
+  "/v1/free": {
+    POST: async (req, env, deps) => {
+      const net = await network(req, env, deps);
+      await checkPerMinute(env.TRIAL_RATE_LIMIT, "/v1/free", net);
+      return handleFree(await makeCtx(env, deps), req, net);
+    },
+  },
+  // App versions before 1.2.0.
   "/v1/trial": {
     POST: async (req, env, deps) => {
       const net = await network(req, env, deps);

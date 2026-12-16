@@ -6,7 +6,9 @@
 //   1. refunds: Google's voided purchases, scanned once a day, page by page;
 //   2. purchases past their period end (renewal or lapse), on hold, or unacknowledged;
 //   3. expired trial keys, which are deleted;
-//   4. retention: subscription rows (and their OpenRouter keys) 90 days after the
+//   4. free keys (free.ts): a limit that goes back up to the full week's on Monday after a reinstall, a
+//      new FREE_WEEKLY_USD, and keys unused for 90 days, which are deleted with their rows;
+//   5. retention: subscription rows (and their OpenRouter keys) 90 days after the
 //      purchase ended or was refunded. Trial rows are kept: they keep each device
 //      to one free trial.
 // It also clears stale locks and the per-network trial counts of past days, and
@@ -15,9 +17,11 @@
 import { eventStatement, JOB_RUN_ROW } from "./alerts";
 import type { Ctx } from "./context";
 import { decrypt, keyedHash } from "./crypto";
-import { putSubscription, type SubscriptionRow, utcDay } from "./db";
+import { type FreeRow, putSubscription, type SubscriptionRow, utcDay } from "./db";
+import { FREE_IDLE_MS } from "./free";
 import { VOIDED_MAX_LOOKBACK_MS, type VoidedPurchase } from "./google";
 import { log } from "./http";
+import { money } from "./openrouter";
 import { adoptSharedToken, SHARED_TOKEN_ROW, shareTokenWrites } from "./shared-token";
 import { nextCheckAt, recheck, REFUND_WINDOW_MS, splitOrders, type SubState } from "./subscription";
 
@@ -70,6 +74,9 @@ export interface CronReport {
   subscriptionsChecked: number;
   outcomes: string[];
   trialKeysDeleted: number;
+  /** Free keys whose limit was set or whose use was checked, and free rows deleted (with their keys). */
+  freeKeysChecked: number;
+  freePlansDeleted: number;
   subscriptionsDeleted: number;
   errors: number;
   /** The latest failed step, for the alert job. */
@@ -104,6 +111,8 @@ export async function runScheduled(ctx: Ctx, budget: Budget): Promise<CronReport
     subscriptionsChecked: 0,
     outcomes: [],
     trialKeysDeleted: 0,
+    freeKeysChecked: 0,
+    freePlansDeleted: 0,
     subscriptionsDeleted: 0,
     errors: 0,
   };
@@ -112,15 +121,15 @@ export async function runScheduled(ctx: Ctx, budget: Budget): Promise<CronReport
   const touched: Touched = new Map();
 
   // Everything the run reads, in one D1 call: the refund scan's progress, the Google token other
-  // isolates shared, the purchases due for a re-check, the expired trial keys and the ended
-  // subscriptions past retention (except those due for a re-check, which this run may rewrite). The
+  // isolates shared, the purchases due for a re-check, the expired trial keys, the free plans due for
+  // a look and the ended subscriptions past retention (except those due for a re-check, which this run may rewrite). The
   // loops below stop at the budget, so the limits only keep the reads small.
-  let reads: { state: Map<string, string>; due: SubscriptionRow[]; trials: ExpiredTrial[]; ended: EndedSubscription[] } | undefined;
+  let reads: { state: Map<string, string>; due: SubscriptionRow[]; trials: ExpiredTrial[]; free: FreeRow[]; ended: EndedSubscription[] } | undefined;
   try {
     const dueRoom = Math.max(1, Math.floor((budget.left - 2) / RECHECK_TYPICAL_COST));
     const trialRoom = Math.max(1, budget.left - 2);
     budget.spend();
-    const [state, due, trials, ended] = await ctx.db.batch([
+    const [state, due, trials, free, ended] = await ctx.db.batch([
       ctx.db.prepare("SELECT name, value FROM job_state WHERE name IN ('voided', ?1)").bind(SHARED_TOKEN_ROW),
       ctx.db
         .prepare("SELECT * FROM subscriptions WHERE next_check_at IS NOT NULL AND next_check_at <= ?1 ORDER BY next_check_at LIMIT ?2")
@@ -128,6 +137,12 @@ export async function runScheduled(ctx: Ctx, budget: Budget): Promise<CronReport
       ctx.db
         .prepare("SELECT device_hash, key_hash FROM trials WHERE key_hash IS NOT NULL AND expires_at <= ?1 ORDER BY expires_at LIMIT ?2")
         .bind(now, trialRoom),
+      ctx.db
+        .prepare(
+          `SELECT * FROM free_plans WHERE check_at <= ?1 OR (key_hash IS NOT NULL AND allowance_usd != ?2)
+           ORDER BY check_at LIMIT ?3`,
+        )
+        .bind(now, money(ctx.config.freeWeeklyUsd), PURGE_BATCH),
       ctx.db
         .prepare(
           `SELECT token_hash, key_hash, updated_at FROM subscriptions
@@ -140,6 +155,7 @@ export async function runScheduled(ctx: Ctx, budget: Budget): Promise<CronReport
       state: new Map((state!.results as { name: string; value: string }[]).map((r) => [r.name, r.value])),
       due: due!.results as SubscriptionRow[],
       trials: trials!.results as ExpiredTrial[],
+      free: free!.results as unknown as FreeRow[],
       ended: ended!.results as EndedSubscription[],
     };
     await adoptSharedToken(ctx, reads.state.get(SHARED_TOKEN_ROW));
@@ -162,6 +178,11 @@ export async function runScheduled(ctx: Ctx, budget: Budget): Promise<CronReport
       await deleteExpiredTrialKeys(ctx, budget, now, reads.trials, writes, report);
     } catch (err) {
       fail(report, "cron_trials_failed", err);
+    }
+    try {
+      await checkFreePlans(ctx, budget, now, reads.free, writes, report);
+    } catch (err) {
+      fail(report, "cron_free_failed", err);
     }
     try {
       await purgeEndedSubscriptions(ctx, budget, reads.ended, writes, report, touched);
@@ -345,6 +366,54 @@ async function deleteExpiredTrialKeys(
         .bind(t.device_hash, t.key_hash, now),
     );
     report.trialKeysDeleted++;
+  }
+}
+
+/**
+ * Free plans due for a look: the limit goes (back) to this week's allowance, and a key unused for 90
+ * days is deleted with its row. Every write is conditional on the key, so an app call that just
+ * replaced it wins.
+ */
+async function checkFreePlans(
+  ctx: Ctx,
+  budget: Budget,
+  now: number,
+  rows: FreeRow[],
+  writes: D1PreparedStatement[],
+  report: CronReport,
+): Promise<void> {
+  const allowance = money(ctx.config.freeWeeklyUsd);
+  for (const row of rows) {
+    const remove = () => {
+      writes.push(ctx.db.prepare("DELETE FROM free_plans WHERE device_hash = ?1 AND key_hash IS ?2").bind(row.device_hash, row.key_hash));
+      report.freePlansDeleted++;
+    };
+    if (!row.key_hash) {
+      remove(); // subscribed 90 days ago
+      continue;
+    }
+    if (!budget.allows(2)) break;
+    try {
+      const key =
+        row.limit_usd !== allowance
+          ? await ctx.openrouter.updateKey(row.key_hash, { limit: allowance })
+          : await ctx.openrouter.getKey(row.key_hash);
+      // A response that doesn't say when the key was used counts as use now: never delete on a guess.
+      const usedAt = key?.lastUsedAt === undefined ? now : Math.max(key.lastUsedAt ?? 0, row.issued_at);
+      if (!key || now - usedAt >= FREE_IDLE_MS) {
+        if (key) await ctx.openrouter.deleteKey(row.key_hash);
+        remove();
+        continue;
+      }
+      writes.push(
+        ctx.db
+          .prepare("UPDATE free_plans SET allowance_usd = ?3, limit_usd = ?3, check_at = ?4 WHERE device_hash = ?1 AND key_hash = ?2")
+          .bind(row.device_hash, row.key_hash, allowance, usedAt + FREE_IDLE_MS),
+      );
+      report.freeKeysChecked++;
+    } catch (err) {
+      fail(report, "cron_free_key_failed", err); // the next run tries again; the other keys don't wait for it
+    }
   }
 }
 

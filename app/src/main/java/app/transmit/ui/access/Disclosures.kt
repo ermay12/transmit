@@ -38,7 +38,7 @@ fun PrivacyNote(text: String?, modifier: Modifier = Modifier, textAlign: TextAli
     Text(annotated, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = textAlign, modifier = modifier)
 }
 
-/** What happens to messages in the free week and the plans. */
+/** What happens to messages on Transmit's own plans, the free one included. */
 @Composable
 fun managedAiDisclosure(): String = stringResource(R.string.ai_disclosure_managed)
 

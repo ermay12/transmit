@@ -69,7 +69,7 @@ class AccessManager(
     /** Managed spending logged since a time. */
     private val managedSpend: (since: Long) -> Flow<Double>,
     private val scope: CoroutineScope,
-    /** Whether a screen of the app is showing, so the end of a trial can open the plans screen. */
+    /** Whether a screen of the app is showing, so the end of a subscription can open the plans screen. */
     private val isForeground: () -> Boolean = { true },
     private val clock: () -> Long = System::currentTimeMillis,
     /** False to hold off noticing transitions until [start], once [listener] is set. */
@@ -82,7 +82,7 @@ class AccessManager(
 ) {
     var listener: AccessListener = object : AccessListener {}
 
-    /** Re-reads the mode now and then, so a trial ends on time while the app is open. */
+    /** Re-reads the mode now and then, so a paid period ends and a free week starts over on time while the app is open. */
     private val ticks = flow {
         while (true) {
             emit(Unit)
@@ -96,24 +96,35 @@ class AccessManager(
         .stateIn(scope, SharingStarted.Eagerly, null)
 
     /** Null outside managed modes, or before the backend first reported the allowance. */
-    val allowance: StateFlow<AllowanceView?> = combine(store.state, access.filterNotNull()) { s, a -> s.baseline to a }
+    val allowance: StateFlow<AllowanceView?> = combine(store.state, access.filterNotNull(), ticks) { s, a, _ ->
+        val now = clock()
+        Triple(s.allowanceBaseline(now), a, a.resetsAt(now))
+    }
         .distinctUntilChanged()
-        .flatMapLatest { (b, a) ->
+        .flatMapLatest { (b, a, resetsAt) ->
             if (b == null || !a.isManaged) flowOf(null)
-            else managedSpend(b.at).map { spent -> AllowanceView(b.usedFraction(spent), (a as? AiAccess.Subscribed)?.renewsAt) }
+            else managedSpend(b.at).map { spent -> AllowanceView(b.usedFraction(spent), resetsAt) }
         }
         .distinctUntilChanged()
         .stateIn(scope, SharingStarted.Eagerly, null)
 
-    private val _pendingEnd = MutableStateFlow<EndReason?>(null)
-    /** A trial or subscription that just ended, for the UI to open the plans screen; cleared by [acknowledgeEnd]. */
-    val pendingEnd: StateFlow<EndReason?> = _pendingEnd
+    private val _pendingEnd = MutableStateFlow(false)
+    /**
+     * A subscription just ended and the free plan couldn't take over, for the UI to open the plans screen; cleared by
+     * [acknowledgeEnd].
+     */
+    val pendingEnd: StateFlow<Boolean> = _pendingEnd
 
     /**
      * The Home "nearly used up" banner was dismissed. It stays hidden, across restarts, until the allowance period
      * resets (a renewal, an upgrade) or the allowance reaches 100%.
      */
-    val warningDismissed: StateFlow<Boolean> = store.state.map { it.warningDismissed }
+    val warningDismissed: StateFlow<Boolean> = store.state.map { it.warningDismissed(clock()) }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    /** The free plan's "You've used this week's translations" banner was dismissed, until the next week that runs out. */
+    val usedUpDismissed: StateFlow<Boolean> = combine(store.state, ticks) { s, _ -> s.usedUpDismissed(clock()) }
         .distinctUntilChanged()
         .stateIn(scope, SharingStarted.Eagerly, false)
 
@@ -134,22 +145,15 @@ class AccessManager(
         .stateIn(scope, SharingStarted.Eagerly, false)
 
     /**
-     * The stage of Home's free-week notice that was dismissed for this free week: "days" (the days-left notice, hidden
-     * until the last day) or "last" (both). Null while neither is.
-     */
-    val freeWeekNoticeDismissed: StateFlow<String?> = store.state.map { it.freeWeekNoticeDismissed }
-        .distinctUntilChanged()
-        .stateIn(scope, SharingStarted.Eagerly, null)
-
-    /**
-     * "You've used this month's AI", for a chat to show once per allowance period: a subscription ran out, the Worker
-     * was asked once in case it had renewed ([limitReached]), and it hadn't. Null otherwise, and once
-     * [usedUpPromptShown] has recorded it for this period (across restarts). A trial that runs out ends instead.
+     * "You've used this month's AI" (or this week's translations), for a chat to show once per allowance period: it ran
+     * out, that was checked once ([limitReached]), and it's so. Null otherwise, and once [usedUpPromptShown] has
+     * recorded it for this period (across restarts).
      */
     val usedUpPrompt: StateFlow<AiBlock.AllowanceUsedUp?> = combine(store.state, access.filterNotNull(), allowance) { s, a, v ->
-        (a as? AiAccess.Subscribed)?.takeIf {
-            !it.inUseElsewhere && v?.usedUp == true && s.allowancePeriod != null &&
-                s.limitCheckedFor == s.allowancePeriod && s.usedUpPromptedFor != s.allowancePeriod
+        val period = s.allowancePeriod(clock())
+        a.takeIf {
+            it.isManaged && (it as? AiAccess.Subscribed)?.inUseElsewhere != true && v?.usedUp == true && period != null &&
+                s.limitCheckedFor == period && s.usedUpPromptedFor != period
         }?.let { AiBlock.AllowanceUsedUp(it) }
     }
         .distinctUntilChanged()
@@ -167,6 +171,10 @@ class AccessManager(
     private var keyCheckedAt = 0L
     /** One reading of OpenRouter at a time: the app coming back and Home showing ask at the same moment. */
     private val reconciling = Mutex()
+    /** One call for the free plan's key at a time: a second one would end the key the first has just brought. */
+    private val freeLock = Mutex()
+    /** When [ensureFree] may ask again, so a service that's down isn't asked by every message. */
+    @Volatile private var freeRetryAt = 0L
     /** The paid period's end that [watchPeriodEnd] has asked the Worker about, how many times, and when last. */
     private var periodEndChecks: Triple<Long, Int, Long>? = null
 
@@ -197,17 +205,16 @@ class AccessManager(
         started.complete(Unit)
     }
 
-    suspend fun dismissWarning() = store.update { it.copy(warningDismissedFor = it.allowancePeriod) }
+    suspend fun dismissWarning() = store.update { it.copy(warningDismissedFor = it.allowancePeriod(clock())) }
+
+    suspend fun dismissUsedUp() = store.update { it.copy(usedUpDismissedFor = it.allowancePeriod(clock())) }
 
     suspend fun dismissOffStrip() = store.update { it.copy(offStripDismissed = true) }
 
     suspend fun dismissOffBanner() = store.update { it.copy(offBannerDismissed = true) }
 
-    /** [stage]: "days" or "last", for this free week. */
-    suspend fun dismissFreeWeekNotice(stage: String) = store.update { s -> s.copy(freeWeekNoticeDismissedFor = s.allowancePeriod?.let { "$it|$stage" }) }
-
     /** The used-up dialog was shown: not again this allowance period. */
-    suspend fun usedUpPromptShown() = store.update { it.copy(usedUpPromptedFor = it.allowancePeriod) }
+    suspend fun usedUpPromptShown() = store.update { it.copy(usedUpPromptedFor = it.allowancePeriod(clock())) }
 
     suspend fun current(): AiAccess = store.current().resolve(clock())
 
@@ -217,36 +224,96 @@ class AccessManager(
     fun purchaseToken(): String? = vault.get(PURCHASE_TOKEN)?.takeIf { it.isNotBlank() }
 
     /** The subscription the app holds, in whichever mode the user picked; null once it has ended. */
-    suspend fun heldSubscription(): Entitlement.Subscription? =
-        store.current().takeIf { it.ended == null }?.entitlement as? Entitlement.Subscription
+    suspend fun heldSubscription(): Entitlement.Subscription? = store.current().entitlement as? Entitlement.Subscription
 
     fun acknowledgeEnd() {
-        _pendingEnd.value = null
+        _pendingEnd.value = false
     }
 
     private suspend fun noticeTransition(a: AiAccess) {
         val was = store.current().lastKind
         if (was == a.kind) return
         store.update { it.copy(lastKind = a.kind) }
-        if (a is AiAccess.Ended && (was == "TRIAL" || was == "SUBSCRIBED")) {
-            _pendingEnd.value = a.reason
-            if (!isForeground()) listener.onEndedInBackground(a.reason)
+        // By way of FREE, while the free plan was still expected to take over.
+        if (a == AiAccess.Ended && (was == "FREE" || was == "SUBSCRIBED")) {
+            _pendingEnd.value = true
+            if (!isForeground()) listener.onEndedInBackground()
         }
-        if (a !is AiAccess.Ended) _pendingEnd.value = null
+        if (a != AiAccess.Ended) _pendingEnd.value = false
     }
 
-    // ---- getting access ------------------------------------------------------------------------
+    // ---- the free plan -------------------------------------------------------------------------
 
-    /** Null on success: the mode is TRIAL. A new trial is the Google Ads conversion ([Analytics.trialStarted]). */
-    suspend fun startTrial(): AccessError? {
+    /**
+     * Turns translation on with the free plan, for someone who has none: onboarding, "Turn on", or leaving their own
+     * key. Null on success: the mode is FREE. A device's first time is the Google Ads conversion
+     * ([Analytics.trialStarted]).
+     */
+    suspend fun turnOnFree(): AccessError? = freeLock.withLock {
+        val s = store.current()
+        // Already there (a second tap, a subscription): only the mode may need changing.
+        if (s.hasManaged(clock()) && !s.copy(ownKey = false).freeKeyDue(clock())) {
+            store.update { it.copy(ownKey = false) }
+            return null
+        }
         var grant: Grant? = null
-        val error = handle(activate = true) { backend.startTrial().also { grant = (it as? AccessResult.Granted)?.grant } }
+        val error = handle(activate = true) { backend.freePlan().also { grant = (it as? AccessResult.Granted)?.grant } }
         when {
             error != null -> Analytics.trialFailed(error.code.name)
             grant?.restored == false -> Analytics.trialStarted()
         }
-        return error
+        error
     }
+
+    /**
+     * Gets the free plan's key when it's still to come ([StoredAccess.freeKeyDue]); otherwise does nothing. Runs on its
+     * own wherever it may matter: when the app comes to the front, after an update, when a subscription ends and before
+     * an AI call. Asks at most every few minutes; until the service answers, the app stays on the free plan with
+     * whatever key it has. If the device can't have the free plan, translation is off again: [AiAccess.Ended] after a
+     * subscription, else [AiAccess.None].
+     */
+    suspend fun ensureFree() {
+        if (!store.current().freeKeyDue(clock())) return
+        freeLock.withLock {
+            val s = store.current()
+            if (!s.freeKeyDue(clock()) || clock() < freeRetryAt) return
+            freeRetryAt = clock() + FREE_RETRY_MS
+            if (s.entitlement is Entitlement.Subscription) {
+                // Its paid period is over. It may have been resubscribed in Play meanwhile, so the Worker says first;
+                // without its token there's nothing to ask about.
+                if (refresh(force = true) == RefreshResult.Skipped) markEnded()
+                if (store.current().entitlement !is Entitlement.Free) return
+                freeRetryAt = clock() + FREE_RETRY_MS
+            }
+            val error = handle(activate = false) { backend.freePlan() } ?: return
+            Log.w(TAG, "No free plan key: ${error.code} ${error.detail}")
+            when (error.code) {
+                AccessErrorCode.DEVICE_NOT_SUPPORTED, AccessErrorCode.NOT_FROM_PLAY -> freeUnavailable()
+                else -> error.retryAfterMs?.let { freeRetryAt = maxOf(freeRetryAt, clock() + it) }
+            }
+        }
+    }
+
+    private suspend fun freeUnavailable() = store.update { s ->
+        val e = s.entitlement as? Entitlement.Free
+        if (e?.keyPending != true) s else s.copy(entitlement = null, ended = e.afterSubscription, keyHash = null, baseline = null)
+    }
+
+    /** The mode for an AI call about to run, once the free plan's key is here if the app was waiting for it. */
+    suspend fun ready(): AiAccess {
+        ensureFree()
+        return current()
+    }
+
+    /** The free plan's key is still to come, so it may not work yet. */
+    suspend fun freeKeyPending(): Boolean = store.current().freeKeyDue(clock())
+
+    /** The user is still to be told that Transmit is free now ([FreeNewsWorker]). */
+    suspend fun freeNewsDue(): Boolean = store.current().freeNews
+
+    suspend fun freeNewsDone() = store.update { it.copy(freeNews = false) }
+
+    // ---- subscriptions -------------------------------------------------------------------------
 
     /** For a purchase from Play Billing. Null on success: the mode is SUBSCRIBED. */
     suspend fun activatePurchase(purchase: PlayPurchase): AccessError? = refreshLock.withLock {
@@ -256,14 +323,13 @@ class AccessManager(
     }
 
     /**
-     * "Restore purchase". Null when the backend answered: SUBSCRIBED, or ENDED for a lapsed subscription. A free week
-     * that's still running isn't ended by a lapsed subscription Play still lists (its cache can, for a while).
+     * "Restore purchase". Null when the backend answered: SUBSCRIBED, or no change for a lapsed subscription, which Play
+     * can still list for a while ([markEnded]).
      */
     suspend fun restore(): AccessError? = refreshLock.withLock {
         val s = store.current()
         val hash = s.keyHash.takeIf { s.entitlement is Entitlement.Subscription }
-        val trialRunning = s.entitlement is Entitlement.Trial && s.hasActiveEntitlement(clock())
-        handle(activate = true, endsAccess = !trialRunning) { backend.restore(hash) }
+        handle(activate = true) { backend.restore(hash) }
     }
 
     /**
@@ -276,7 +342,7 @@ class AccessManager(
      */
     suspend fun refresh(force: Boolean = false): RefreshResult = refreshLock.withLock {
         val s = store.current()
-        if (s.entitlement !is Entitlement.Subscription || s.ended != null) return RefreshResult.Skipped
+        if (s.entitlement !is Entitlement.Subscription) return RefreshResult.Skipped
         val token = vault.get(PURCHASE_TOKEN) ?: return RefreshResult.Skipped
         if (!force && clock() - lastRefreshAt < REFRESH_INTERVAL_MS) return RefreshResult.Skipped
         lastRefreshAt = clock()
@@ -284,7 +350,9 @@ class AccessManager(
         val error = backgroundRefresh(token, s)
         if (error != null) return RefreshResult.Failed(error)
         val after = store.current()
-        RefreshResult.Answered(renewed = after.allowancePeriod != s.allowancePeriod || (wasUsedUp && allowanceNow()?.usedUp == false))
+        if (after.entitlement !is Entitlement.Subscription) return RefreshResult.Answered(renewed = false)
+        val now = clock()
+        RefreshResult.Answered(renewed = after.allowancePeriod(now) != s.allowancePeriod(now) || (wasUsedUp && allowanceNow()?.usedUp == false))
     }
 
     /**
@@ -302,7 +370,7 @@ class AccessManager(
                 null
             }
             AccessErrorCode.TOKEN_REPLACED -> if (keyRefused) {
-                markEnded(EndReason.SUBSCRIPTION_ENDED)
+                markEnded()
                 null
             } else {
                 error
@@ -330,14 +398,15 @@ class AccessManager(
     /**
      * OpenRouter refused the subscription key (a 401): the Worker says why, with `"rotate": false` so it never takes
      * the key back. `key_mismatch`: another device has it, so the app asks before taking it back (`backend/API.md`).
-     * Expired, refunded, or replaced with nothing newer: it has ended. Play's own list isn't asked: its cache can show
-     * a subscription for a while after it ended. Once every few minutes at most, so a burst of failed calls asks once.
-     * Returns the block for the call that failed, if any.
+     * Expired, refunded, or replaced with nothing newer: it has ended, and the free plan takes over. Play's own list
+     * isn't asked: its cache can show a subscription for a while after it ended. Once every few minutes at most, so a
+     * burst of failed calls asks once. Returns the block for the call that failed, if any; without one, the call can
+     * run again if there's another key now ([managedKey]).
      */
     private suspend fun subscriptionKeyRefused(): AiBlock? {
         refreshLock.withLock {
             val s = store.current()
-            if (s.entitlement is Entitlement.Subscription && s.ended == null) {
+            if (s.entitlement is Entitlement.Subscription) {
                 val token = vault.get(PURCHASE_TOKEN)
                 if (token != null && clock() - keyCheckedAt >= REFRESH_INTERVAL_MS) {
                     keyCheckedAt = clock()
@@ -345,18 +414,22 @@ class AccessManager(
                 }
             }
         }
-        return when (val a = current()) {
-            is AiAccess.Subscribed -> if (a.inUseElsewhere) AiBlock.InUseElsewhere else null
-            is AiAccess.Ended -> AiBlock.Ended(a.reason)
-            else -> null
-        }
+        ensureFree()
+        return blockNow()
+    }
+
+    /** What stops AI calls now, the allowance aside. */
+    private suspend fun blockNow(): AiBlock? = when (val a = current()) {
+        is AiAccess.Subscribed -> if (a.inUseElsewhere) AiBlock.InUseElsewhere else null
+        AiAccess.Ended -> AiBlock.Ended
+        AiAccess.None -> AiBlock.NotSetUp
+        else -> null
     }
 
     /** "Use it here": takes the subscription's key back from the other device. Null on success. */
     suspend fun useHere(): AccessError? = restore()
 
-    /** [endsAccess]: an answer that the purchase gives no AI ends the app's trial or subscription. */
-    private suspend fun handle(activate: Boolean, endsAccess: Boolean = true, call: suspend () -> AccessResult): AccessError? {
+    private suspend fun handle(activate: Boolean, call: suspend () -> AccessResult): AccessError? {
         val result = try {
             call()
         } catch (e: CancellationException) {
@@ -370,8 +443,8 @@ class AccessManager(
                 applyGrant(result.grant, activate)
                 null
             }
-            is AccessResult.Ended -> {
-                if (endsAccess) markEnded(result.reason)
+            AccessResult.Ended -> {
+                markEnded()
                 null
             }
             is AccessResult.Failed -> result.error
@@ -379,22 +452,26 @@ class AccessManager(
     }
 
     /**
-     * Stores a key from the backend. [activate] switches to it (a trial started, a purchase); a background refresh
+     * Stores a key from the backend. [activate] switches to it (translation turned on, a purchase); a background refresh
      * leaves a BYOK user on their own key.
      */
     suspend fun applyGrant(g: Grant, activate: Boolean) {
+        // A subscription bought while the free plan's key was on its way stays.
+        if (g.entitlement is Entitlement.Free && store.current().let { it.entitlement is Entitlement.Subscription && !it.freeKeyDue(clock()) }) return
         g.key?.let { vault.put(MANAGED_KEY, it) }
         if (g.entitlement is Entitlement.Subscription) g.purchaseToken?.let { vault.put(PURCHASE_TOKEN, it) }
         store.update {
+            val now = clock()
             val next = it.copy(entitlement = g.entitlement)
             // The same key in the same period: what's left is OpenRouter's figure, which lags, so the calls logged in
             // that time count on top (as in [reconcile]). Otherwise a used-up allowance would look free again.
-            val samePeriod = g.key == null && it.allowancePeriod != null && next.allowancePeriod == it.allowancePeriod
-            val fresh = AllowanceBaseline(g.allowanceUsd, g.remainingUsd, if (samePeriod) clock() - usageLagMs else clock(), limitAt = clock())
+            val period = next.allowancePeriod(now)
+            val samePeriod = g.key == null && period != null && period == it.allowancePeriod(now)
+            val fresh = AllowanceBaseline(g.allowanceUsd, g.remainingUsd, if (samePeriod) now - usageLagMs else now, limitAt = now)
             val prior = it.baseline
             next.copy(
                 ownKey = if (activate) false else it.ownKey,
-                ended = null,
+                ended = false,
                 keyHash = g.keyHash ?: it.keyHash.takeIf { g.key == null },
                 baseline = when {
                     // The Worker has just raised or set the key's limit (a new key, a renewal, an upgrade, an order it
@@ -409,40 +486,61 @@ class AccessManager(
                 inUseElsewhere = false,
             )
         }
-        when (val e = g.entitlement) {
-            is Entitlement.Trial -> listener.onTrialGranted(e.endsAt)
-            is Entitlement.Subscription -> listener.onSubscriptionGranted()
-        }
     }
 
-    suspend fun markEnded(reason: EndReason) = store.update { it.copy(ended = reason, inUseElsewhere = false) }
+    /**
+     * The subscription gives no AI any more: the free plan takes over, and its key is fetched right away. It's the only
+     * thing that can end: an answer about a purchase while the app is on the free plan (Play can list a lapsed one for
+     * a while) changes nothing.
+     */
+    suspend fun markEnded() {
+        if (store.current().entitlement !is Entitlement.Subscription) return
+        store.update { s ->
+            if (s.entitlement !is Entitlement.Subscription) s
+            else s.copy(
+                entitlement = Entitlement.Free(keyPending = true, afterSubscription = true),
+                keyHash = null, baseline = null, inUseElsewhere = false,
+            )
+        }
+        // Whatever [ensureFree] last asked about, this is news.
+        freeRetryAt = 0
+        scope.launch { ensureFree() }
+    }
 
     // ---- choosing ------------------------------------------------------------------------------
 
     /** BYOK. The managed key stays stored for a switch back. */
     suspend fun useOwnKey() = store.update { it.copy(ownKey = true) }
 
-    /** Back to the trial or subscription. False when there's none that still gives AI (then show the plans). */
-    suspend fun useManaged(): Boolean {
-        if (!store.current().hasActiveEntitlement(clock())) return false
+    /**
+     * Leaves the user's own key for the subscription, or for the free plan, turned on if it wasn't yet. Null on success;
+     * otherwise they stay on their key.
+     */
+    suspend fun useManaged(): AccessError? {
+        if (!store.current().hasManaged(clock())) return turnOnFree()
         store.update { it.copy(ownKey = false) }
-        return true
+        ensureFree()
+        return null
     }
 
-    /** "Not now": no AI for now. */
-    suspend fun turnOff() = store.update { it.copy(ownKey = false) }
+    /** "Not now", or the user's own key removed: whatever there is without one, which may be nothing. */
+    suspend fun turnOff() {
+        store.update { it.copy(ownKey = false) }
+        ensureFree()
+    }
 
     // ---- allowance -----------------------------------------------------------------------------
 
     suspend fun allowanceNow(): AllowanceView? {
         val s = store.current()
-        val a = s.resolve(clock())
-        val b = s.baseline ?: return null
+        val now = clock()
+        val a = s.resolve(now)
+        val b = s.allowanceBaseline(now) ?: return null
         if (!a.isManaged) return null
-        return AllowanceView(b.usedFraction(managedSpend(b.at).first()), (a as? AiAccess.Subscribed)?.renewsAt)
+        return AllowanceView(b.usedFraction(managedSpend(b.at).first()), a.resetsAt(now))
     }
 
-    /** Before a managed call. The first time a subscription is found used up, the Worker is asked ([limitReached]). */
+    /** Before a managed call. The first time the allowance is found used up, that's checked ([limitReached]). */
     suspend fun allowanceUsedUp(): Boolean {
         val a = allowanceNow() ?: return false
         if (!a.usedUp) return false
@@ -450,13 +548,13 @@ class AccessManager(
     }
 
     /**
-     * After each managed call: a trial whose AI is spent ends; a subscription that just ran out asks the Worker
-     * ([limitReached], without holding up the result), and one near its end checks for a renewal.
+     * After each managed call: an allowance that just ran out is checked ([limitReached], without holding up the
+     * result), and a subscription's that's near its end checks for a renewal.
      */
     suspend fun afterManagedCall() {
         val a = allowanceNow() ?: return
         when (current()) {
-            is AiAccess.Trial -> if (a.usedUp) markEnded(EndReason.TRIAL_USED_UP)
+            AiAccess.Free -> if (a.usedUp) scope.launch { limitReached() }
             is AiAccess.Subscribed -> when {
                 a.usedUp -> scope.launch { limitReached() }
                 a.fraction >= REFRESH_AT -> scope.launch { refresh() }
@@ -466,51 +564,66 @@ class AccessManager(
     }
 
     /**
-     * A subscription's allowance is used up (the ledger after a call, a 403, OpenRouter's figure). Once each time it
-     * runs out, the Worker is asked at once, past [refresh]'s throttle, in case a new period or a higher limit has
-     * come: then it's no longer used up, without a word. If not, that's recorded (across restarts) and nothing more is
-     * asked until it's below 100% again; [usedUpPrompt] then has the dialog. Returns whether it's still used up.
+     * The allowance is used up (the ledger after a call, a 403, OpenRouter's figure). Once each time it runs out, that's
+     * checked at once: for a subscription with the Worker, past [refresh]'s throttle, in case a new period or a higher
+     * limit has come; for the free plan with OpenRouter, whose figure for the key is the true one. If it isn't used up
+     * after all, nothing is said. If it is, that's recorded (across restarts) and nothing more is asked until it's
+     * below 100% again; [usedUpPrompt] then has the dialog. Returns whether it's still used up.
      */
     private suspend fun limitReached(): Boolean = limitLock.withLock {
         if (allowanceNow()?.usedUp != true) return false
-        if (current() !is AiAccess.Subscribed) return true
+        val a = current()
         val s = store.current()
-        if (s.limitCheckedFor == s.allowancePeriod) return true
-        refresh(force = true)
+        if (s.limitCheckedFor == s.allowancePeriod(clock())) return true
+        if (a == AiAccess.Free) managedKey()?.let { readAllowance(it, a) } else refresh(force = true)
         // Whatever the answer (renewed, no change, failed, skipped), this was the check for this time.
         val usedUp = allowanceNow()?.usedUp == true
-        if (usedUp) store.update { it.copy(limitCheckedFor = it.allowancePeriod) }
+        if (usedUp) store.update { it.copy(limitCheckedFor = it.allowancePeriod(clock())) }
         usedUp
     }
 
     /**
-     * Corrects the local tally with OpenRouter's (lagging) figure, and notices a key that stopped working. Once a
-     * switch to Transmit is due, it first asks the Worker for the new plan and allowance (at most every few minutes).
+     * Corrects the local tally with OpenRouter's (lagging) figure, and notices a key that stopped working. With the app
+     * open, the free plan's key is fetched first if it's still to come; in the background (the daily check) that waits
+     * for the next AI call or the app being opened, so an app nobody uses doesn't ask for another key each time its own
+     * is deleted after 90 days (`backend/API.md`). Once a switch to Transmit is due, it first asks the Worker for
+     * the new plan and allowance (at most every few minutes).
      * OpenRouter's figure only replaces the stored one if it isn't older ([observed]). One at a time: a second call
      * while one runs does nothing, since the running one reads the same figure.
      */
     suspend fun reconcile() {
         if (!reconciling.tryLock()) return
         try {
+            if (isForeground()) ensureFree()
             if ((current() as? AiAccess.Subscribed)?.pendingSwitch?.let { clock() >= it.startsAt } == true) refresh()
             val key = managedKey() ?: return
             val a = current()
-            if (!a.isManaged) return
-            when (val check = read(key)) {
-                is AllowanceCheck.Reading -> {
-                    observed(check.remainingUsd, at = check.at, limitAt = check.at)
-                    afterManagedCall()
-                }
-                AllowanceCheck.UsedUp -> {
-                    usedUpObserved()
-                    afterManagedCall()
-                }
-                AllowanceCheck.KeyRejected -> keyRefused(a)
-                AllowanceCheck.Unavailable -> Unit
-            }
+            // A key that's only there until the free plan's comes says nothing about its allowance.
+            if (!a.isManaged || freeKeyPending()) return
+            if (readAllowance(key, a, replaceKey = isForeground())) afterManagedCall()
         } finally {
             reconciling.unlock()
         }
+    }
+
+    /**
+     * Reads what OpenRouter has for [key], the one in use in [a]. True when it had a figure, which is now kept. A free key
+     * it refuses is replaced now with [replaceKey], else when one is next needed.
+     */
+    private suspend fun readAllowance(key: String, a: AiAccess, replaceKey: Boolean = true): Boolean {
+        val check = read(key)
+        // Another key took its place meanwhile: nothing read about this one counts.
+        if (key != managedKey()) return false
+        when (check) {
+            is AllowanceCheck.Reading -> observed(check.remainingUsd, at = check.at, limitAt = check.at)
+            AllowanceCheck.UsedUp -> usedUpObserved()
+            AllowanceCheck.KeyRejected -> {
+                keyRefused(a, replaceKey)
+                return false
+            }
+            AllowanceCheck.Unavailable -> return false
+        }
+        return true
     }
 
     /**
@@ -519,7 +632,7 @@ class AccessManager(
      * changed it moments ago, so a newer answer from the Worker stands until OpenRouter has caught up.
      */
     private suspend fun observed(remainingUsd: Double, at: Long, limitAt: Long) = store.update { s ->
-        val b = s.baseline ?: AllowanceBaseline(0.0, 0.0, Long.MIN_VALUE, Long.MIN_VALUE)
+        val b = s.allowanceBaseline(clock()) ?: AllowanceBaseline(0.0, 0.0, Long.MIN_VALUE, Long.MIN_VALUE)
         val next = b.copy(remainingUsd = remainingUsd, at = at, limitAt = limitAt)
         if (b.yieldsTo(next)) s.copy(baseline = next) else s
     }
@@ -527,11 +640,12 @@ class AccessManager(
     /** OpenRouter's "Key limit exceeded": nothing left now, against a limit that may be as old as its other figures. */
     private suspend fun usedUpObserved() = clock().let { now -> observed(0.0, at = now, limitAt = now - usageLagMs) }
 
-    /** A 401 for the managed key: a trial is over; a subscription key was taken or turned off. */
-    private suspend fun keyRefused(a: AiAccess): AiBlock? = when (a) {
-        is AiAccess.Trial -> {
-            markEnded(EndReason.TRIAL_EXPIRED)
-            AiBlock.Ended(EndReason.TRIAL_EXPIRED)
+    /** A 401 for the managed key: the free plan's is gone, so another is fetched; a subscription's was taken or turned off. */
+    private suspend fun keyRefused(a: AiAccess, replace: Boolean = true): AiBlock? = when (a) {
+        AiAccess.Free -> {
+            store.update { s -> (s.entitlement as? Entitlement.Free)?.let { s.copy(entitlement = it.copy(keyPending = true)) } ?: s }
+            if (replace) ensureFree()
+            blockNow()
         }
         is AiAccess.Subscribed -> subscriptionKeyRefused()
         else -> null
@@ -542,26 +656,26 @@ class AccessManager(
         store.update { s -> s.copy(baseline = block(s.baseline ?: AllowanceBaseline(0.0, 0.0, clock()))) }
 
     /**
-     * A managed call failed. Returns the block to show when the failure means the allowance is spent or the trial is
-     * over; null for anything else, which is a service problem and never a paywall. A 403 for a subscription asks the
-     * Worker once ([limitReached]): when it reports a renewal or a higher limit, it's null, and the call may run again.
-     * So is a 403 in the minutes after a Worker answer that raised the limit, since OpenRouter may not have caught up
-     * ([applyGrant]); after an answer that left the limit as it was, a 403 means used up.
+     * A managed call made with [key] failed. Returns the block to show when the failure means the allowance is spent or
+     * translation is off; null for anything else, which is a service problem and never a paywall. A 403 is checked once
+     * ([limitReached]): when there's a renewal or a higher limit, it's null, and the call may run again. So is a 403 in
+     * the minutes after a Worker answer that raised the limit, since OpenRouter may not have caught up ([applyGrant]);
+     * after an answer that left the limit as it was, a 403 means used up. A key that's gone is replaced when it can be:
+     * null, and the call may run again with the new one.
      */
-    suspend fun onManagedError(e: AiException): AiBlock? {
+    suspend fun onManagedError(e: AiException, key: String? = managedKey()): AiBlock? {
         val a = current()
-        if (!a.isManaged) return null
+        if (!a.isManaged) return blockNow()
+        // Another key took its place while the call ran: its failure says nothing about the one there is now.
+        if (key != managedKey()) return null
         return when {
-            e.kind == AiException.Kind.KEY_LIMIT -> {
+            e.kind == AiException.Kind.KEY_LIMIT -> if (freeKeyPending()) {
+                // A free week's key, from before the free plan: its limit isn't this week's.
+                ensureFree()
+                blockNow()
+            } else {
                 usedUpObserved()
-                when {
-                    a is AiAccess.Trial -> {
-                        markEnded(EndReason.TRIAL_USED_UP)
-                        AiBlock.AllowanceUsedUp(a)
-                    }
-                    limitReached() -> AiBlock.AllowanceUsedUp(a)
-                    else -> null
-                }
+                if (limitReached()) AiBlock.AllowanceUsedUp(a) else null
             }
             // By status, never by wording: "API key expired." and "User not found." are both a refused key.
             e.httpStatus == 401 -> keyRefused(a)
@@ -578,7 +692,7 @@ class AccessManager(
      * open or its token is on its way: that answer brings the plan).
      */
     suspend fun watchPeriodEnd(busy: () -> Boolean = { false }) {
-        store.state.map { s -> (s.entitlement as? Entitlement.Subscription)?.periodEndsAt?.takeIf { s.ended == null } }
+        store.state.map { s -> (s.entitlement as? Entitlement.Subscription)?.periodEndsAt }
             .distinctUntilChanged()
             .collectLatest { end -> if (end != null) checkAfter(end, busy) }
     }
@@ -617,5 +731,7 @@ class AccessManager(
         /** Play's renewals can come a few minutes late (seen with test subscriptions). */
         const val PERIOD_END_RETRY_MS = 5 * 60_000L
         private const val BUSY_RECHECK_MS = 30_000L
+        /** [ensureFree] asks this often at most. */
+        private const val FREE_RETRY_MS = 5 * 60_000L
     }
 }

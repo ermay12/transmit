@@ -32,7 +32,7 @@ describe("alert job", () => {
     const mail = world.emails[0]!;
     expect(mail).toMatchObject({ from: "Transmit alerts <onboarding@resend.dev>", to: ["ermay12@gmail.com"] });
     expect(mail.text).toContain("Alerts are on.");
-    expect(mail.text).toContain("Status now: OpenRouter balance $90.00; spend today $0.00; free weeks today 0 ($0.00 of $100000.00)");
+    expect(mail.text).toContain("Status now: OpenRouter balance $90.00; spend today $0.00; free-plan requests today 0");
     expect(mail.text).toContain("google/gemma-4-31b-it hosts up: 1 of 2");
     // Two OpenRouter reads and one email.
     expect(world.calls.map((c) => `${c.method} ${new URL(c.url).pathname}`)).toEqual(["GET /api/v1/credits", "GET /api/v1/endpoints/zdr", "POST /emails"]);
@@ -138,7 +138,7 @@ describe("alert job", () => {
     expect(r.subject).toBe("Transmit: Today's free weeks are used up (+1 more)");
     const text = world.emails[0]!.text;
     expect(text).toContain("59 free weeks started today (UTC), $29.75 of the $30.00 daily cap.");
-    expect(text).toContain("7000 free-week requests today (UTC)");
+    expect(text).toContain("7000 free-plan requests today (UTC)");
   });
 
   it("alerts on a purchase still unacknowledged after a day", async () => {

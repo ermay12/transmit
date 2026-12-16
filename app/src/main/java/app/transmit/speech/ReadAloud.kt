@@ -33,7 +33,7 @@ import java.io.IOException
 import java.security.MessageDigest
 
 /**
- * Reads messages aloud, one at a time. When the user's AI runs through OpenRouter (the free week, a plan, or their own
+ * Reads messages aloud, one at a time. When the user's AI runs through OpenRouter (the free plan, a subscription, or their own
  * OpenRouter key), it's an AI voice ([OpenRouterSpeech]), and each clip is kept so playing it again is free. Otherwise,
  * or when the AI voice fails, it's the phone's own text-to-speech voice.
  *
@@ -121,14 +121,14 @@ class ReadAloud(
     // ---- AI voice ---------------------------------------------------------------------------------
 
     private sealed interface Voice {
-        /** OpenRouter's voice, with the user's [key]; [managed] for the free week's or a plan's. */
+        /** OpenRouter's voice, with the user's [key]; [managed] for the free plan's or a subscription's. */
         data class Ai(val key: String, val managed: Boolean) : Voice
         data object Phone : Voice
     }
 
     /** The AI voice when the user's AI is OpenRouter and may be used now; otherwise the phone's. */
     private suspend fun voice(threadId: Long): Voice {
-        val mode = c.access.current()
+        val mode = c.access.ready()
         if (!mode.canUseAi) return Voice.Phone
         val s = c.settings.current().forAccess(mode)
         // Never a prompt for this: past a budget or the allowance, it's the phone's voice.
@@ -164,7 +164,7 @@ class ReadAloud(
             throw e
         } catch (e: AiException) {
             Log.w(TAG, "The AI voice failed (${e.kind}, HTTP ${e.httpStatus}); using the phone's voice")
-            if (voice.managed) runCatching { c.access.onManagedError(e) }
+            if (voice.managed) runCatching { c.access.onManagedError(e, voice.key) }
             null
         } catch (e: Exception) {
             Log.w(TAG, "The AI voice failed (${e.javaClass.simpleName}); using the phone's voice")

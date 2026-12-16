@@ -12,7 +12,7 @@ import app.transmit.data.db.shown
 import app.transmit.messaging.Conversation
 import app.transmit.messaging.Reactions
 import app.transmit.ui.access.BannerDismiss
-import app.transmit.ui.access.TrialStarter
+import app.transmit.ui.access.TurnOnTranslation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -72,7 +72,7 @@ class HomeViewModel(private val c: Workspace) : ViewModel() {
     val allowance = c.access.allowance
     val warningDismissed = c.access.warningDismissed
     val offBannerDismissed = c.access.offBannerDismissed
-    val freeWeekNoticeDismissed = c.access.freeWeekNoticeDismissed
+    val usedUpDismissed = c.access.usedUpDismissed
 
     /** The double-notifications tip was shown: Home doesn't offer it again (Settings still has it). */
     fun doubleAlertsTipSeen() {
@@ -84,16 +84,15 @@ class HomeViewModel(private val c: Workspace) : ViewModel() {
             when (kind) {
                 BannerDismiss.TRANSLATION_OFF -> c.access.dismissOffBanner()
                 BannerDismiss.NEARLY_USED_UP -> c.access.dismissWarning()
-                BannerDismiss.FREE_WEEK_DAYS -> c.access.dismissFreeWeekNotice("days")
-                BannerDismiss.FREE_WEEK_LAST_DAY -> c.access.dismissFreeWeekNotice("last")
+                BannerDismiss.WEEK_USED_UP -> c.access.dismissUsedUp()
             }
         }
     }
 
     val canBuy get() = c.purchases.available
 
-    /** "Start your free week" on the translation-is-off banner. */
-    val trial = TrialStarter(viewModelScope, c.access)
+    /** "Turn on" on the translation-is-off banner. */
+    val turnOn = TurnOnTranslation(viewModelScope, c.access)
 
     /** Takes the subscription back from the other device that has it. */
     fun useSubscriptionHere() {

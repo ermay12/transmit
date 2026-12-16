@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Practice any language while texting your friends.</b><br>
-  An Android app that works with Google Messages. Free week, then a monthly plan or your own AI key.
+  An Android texting app. Free to use, with optional plans.
 </p>
 
 <p align="center">
@@ -42,12 +42,12 @@ Learning a new language takes lots of natural input and supervised output practi
 - **Your chats, as they are.** SMS, MMS and RCS, group chats, photos and videos, reactions, replies, read receipts, search, pin, mute and archive.
 - **Little things.** Copy a verification code straight from the notification (codes are never sent for translation), share photos from any app to a recent chat, and tap addresses, dates, phone numbers and email addresses to open them in the right app.
 
-## Free week and plans
+## Plans
 
-- **Free week:** 7 days of translation and tutoring. No card needed, and it doesn't turn into a paid subscription.
-- **Plans:** Transmit, or Transmit Plus with twice the AI, billed monthly through Google Play until you cancel.
+- **Free:** translation and tutoring for everyday texting, up to a weekly allowance (around 300 translations). No card, no trial and no end date.
+- **Paid plans:** for people who translate a lot. Transmit, or Transmit Plus with twice the AI, billed monthly through Google Play until you cancel.
 - **Your own key:** prefer your own AI provider? Use an API key from Anthropic, OpenAI, Google Gemini, OpenRouter or any OpenAI-compatible service, and pay them directly (Settings → Advanced).
-- Without a plan or key, Transmit still works for texting, with translation off.
+- With the week's allowance used up, texting keeps working and translation picks up again the next week.
 
 ## What you need
 
@@ -59,7 +59,7 @@ Want to look around first? On the "Pair with Google Messages" step of setup, lon
 
 ## Privacy
 
-Your messages never reach Transmit's server. To translate, the message and a few earlier messages from the same chat are sent to an AI service: with the free week or a plan, OpenRouter, limited to hosts with zero-data-retention policies; with your own key, the provider you chose. The AI never sees contact names, your name or phone numbers: people in a chat are "Me" and "Them". No ads, no analytics. Details are in the [privacy policy](https://transmit.ermay12.workers.dev/privacy).
+Your messages never reach Transmit's server. To translate, the message and a few earlier messages from the same chat are sent to an AI service: with a free or paid plan, OpenRouter, limited to hosts with zero-data-retention policies; with your own key, the provider you chose. The AI never sees contact names, your name or phone numbers: people in a chat are "Me" and "Them". No ads. The Google Play version counts setup steps with Google Analytics, never your messages or contacts; the APK counts nothing. Details are in the [privacy policy](https://transmit.ermay12.workers.dev/privacy).
 
 ## Good to know
 
@@ -69,7 +69,7 @@ Your messages never reach Transmit's server. To translate, the message and a few
 
 ## Install
 
-- **[Google Play](https://play.google.com/store/apps/details?id=com.ermay12.transmit)** (recommended): updates automatically, and the only way to get the free week and plans.
+- **[Google Play](https://play.google.com/store/apps/details?id=com.ermay12.transmit)** (recommended): updates automatically, and the only way to get the free and paid plans.
 - **APK from [Releases](https://github.com/ermay12/transmit/releases/latest)**, for phones without Google Play. It works with your own AI key only, and it can't update a Play install or be updated by one, since the two are signed differently. To switch, uninstall first.
 
 Found a bug or have an idea? [Open an issue](https://github.com/ermay12/transmit/issues).
@@ -78,7 +78,7 @@ Found a bug or have an idea? [Open an issue](https://github.com/ermay12/transmit
 
 ## For developers
 
-Transmit is a Kotlin app with Jetpack Compose. Its Google Messages layer is a Kotlin port of libgm from [mautrix-gmessages](https://github.com/mautrix/gmessages). Subscriptions and the free week go through a small Cloudflare Worker in [`backend/`](backend/README.md), which checks Google Play and issues per-user OpenRouter keys. Messages never pass through it.
+Transmit is a Kotlin app with Jetpack Compose. Its Google Messages layer is a Kotlin port of libgm from [mautrix-gmessages](https://github.com/mautrix/gmessages). Subscriptions and the free plan go through a small Cloudflare Worker in [`backend/`](backend/README.md), which checks Google Play and issues per-user OpenRouter keys. Messages never pass through it.
 
 ### Build
 
@@ -96,7 +96,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 - **Signing:** release builds are signed with your debug key, so they install directly. To build a bundle for Google Play, set `TRANSMIT_UPLOAD_KEYSTORE` (a PKCS12 keystore with the alias `upload`) and `TRANSMIT_UPLOAD_PASSWORD`, then run `./gradlew :app:bundleRelease`.
 - **Versions:** the version code is the number of commits, so each newer build installs as an update.
 - **Releases:** every push to `main` runs the unit tests and builds a release APK with GitHub Actions ([`release.yml`](.github/workflows/release.yml)). When `versionName` changes, it publishes the APK as a new release, signed with the key in the `DEBUG_KEYSTORE_BASE64` secret.
-- **Own-key mode only:** a build that isn't installed from Google Play can't start the free week or subscribe.
+- **Own-key mode only:** a build that isn't installed from Google Play can't use the free plan or subscribe.
 
 ### Project layout
 
@@ -105,13 +105,13 @@ app/src/main/java/app/transmit/
   gm/          Google Messages protocol: pairing, encryption, long polling, sync, media, the bridge service
   messaging/   conversations and messages read from the cache, sending, reactions
   ai/          provider clients, prompts, translation manager, tutor, budgets, pricing
-  access/      AI access modes: free week, Play subscriptions, own key, and the Worker that issues managed keys
+  access/      AI access modes: free plan, Play subscriptions, own key, and the Worker that issues managed keys
   data/        Room database, settings (DataStore), contacts, encrypted key store
   notify/      incoming-message worker (background translation) and notifications
   smart/       on-device detection of verification codes, dates, addresses, phones and emails
   demo/        the demo's sample chats, kept in memory
   ui/          Jetpack Compose screens: home, chat, new chat, pairing, settings, plans, onboarding
-backend/       the Cloudflare Worker: free week, Play subscriptions, managed keys, privacy and terms pages
+backend/       the Cloudflare Worker: free plan, Play subscriptions, managed keys, privacy and terms pages
 docs/          product notes and launch material (store listing, privacy policy, data safety)
 ```
 

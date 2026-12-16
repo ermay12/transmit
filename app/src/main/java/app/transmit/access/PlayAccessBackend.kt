@@ -9,25 +9,25 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * The real backend: the Worker (`backend/API.md`), with Play Integrity for the trial and Play Billing for purchases.
+ * The real backend: the Worker (`backend/API.md`), with Play Integrity for the free plan and Play Billing for purchases.
  * [checkInstall] is off only in debug builds that talk to the live Worker, so its answers can be seen.
  */
 class PlayAccessBackend(
     private val api: WorkerApi,
     private val store: Storefront,
-    private val attestation: TrialAttestation,
+    private val attestation: DeviceAttestation,
     private val androidId: () -> String?,
     private val checkInstall: Boolean = true,
     private val pause: suspend (Long) -> Unit = { delay(it) },
 ) : AccessBackend {
 
-    /** One `/v1/trial` at a time: a second call for the same device is `busy`, and its retry would replace the key. */
-    private val trialLock = Mutex()
+    /** One `/v1/free` at a time: a second call for the same device is `busy`, and its retry would replace the key. */
+    private val freeLock = Mutex()
 
-    override suspend fun startTrial(): AccessResult = trialLock.withLock {
+    override suspend fun freePlan(): AccessResult = freeLock.withLock {
         if (checkInstall && !store.available) return fail(AccessErrorCode.NOT_FROM_PLAY, "Not installed from Play")
         val id = androidId()?.takeIf { it.isNotBlank() } ?: return fail(AccessErrorCode.SERVICE, "No ANDROID_ID")
-        val hash = TrialAttestation.requestHash(id)
+        val hash = DeviceAttestation.requestHash(id)
         var staleRetries = 1
         var busyRetries = BUSY_RETRIES
         var reply: WorkerReply
@@ -38,7 +38,7 @@ class PlayAccessBackend(
             } catch (e: AttestationException) {
                 return AccessResult.Failed(e.error)
             }
-            reply = api.trial(id, token)
+            reply = api.free(id, token)
             val e = reply as? WorkerReply.Error
             val again = when {
                 // A token that went stale on the way gets one fresh try; twice means the phone's clock is off.
@@ -48,7 +48,7 @@ class PlayAccessBackend(
                 else -> false
             }
         } while (again)
-        reply.toResult(WorkerApi::trialGrant)
+        reply.toResult(WorkerApi::freeGrant)
     }
 
     override suspend fun activatePurchase(purchase: PlayPurchase, currentKeyHash: String?): AccessResult =
@@ -118,11 +118,11 @@ class PlayAccessBackend(
         fun newerThan(token: String, owned: List<OwnedPurchase>): OwnedPurchase? =
             owned.filter { it.tier != null && it.purchaseToken != token && it.purchased }.maxByOrNull { it.purchaseTime }
 
-        /** ANDROID_ID, as the Worker binds the trial to it. */
+        /** ANDROID_ID, as the Worker binds the free plan to it. */
         @SuppressLint("HardwareIds")
         fun androidId(context: Context): String? = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
 
-        /** Installed by the Play Store: only then can this copy start a trial or buy. */
+        /** Installed by the Play Store: only then can this copy have the free plan or buy. */
         fun installedFromPlay(context: Context): Boolean = runCatching {
             context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName == "com.android.vending"
         }.getOrDefault(false)

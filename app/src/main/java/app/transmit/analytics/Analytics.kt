@@ -9,7 +9,7 @@ import java.net.URI
 
 /**
  * The setup funnel, counted with Google Analytics for Firebase, so we can see where new users stop and Google Ads can
- * count the free weeks its ads lead to ([trialStarted] is the conversion). After setup, three once-per-install
+ * count the new users its ads lead to ([trialStarted] is the conversion). After setup, three once-per-install
  * milestones ([firstChatOpened], [firstTranslationSeen], [firstMessageSent]) show whether people get to the point of
  * the app.
  *
@@ -195,7 +195,7 @@ object Analytics {
     fun pairingFailed(reason: String, stage: String) = log("pairing_failed", "reason" to reason, "stage" to stage)
 
     /**
-     * Onboarding done. [ai]: "trial" (since 1.0.8 the free week starts on its own once paired), "plan", "own_key" or
+     * Onboarding done. [ai]: "free" (turned on by itself; "trial" before 1.2.0, for the free week), "plan", "own_key" or
      * "none". Versions before 1.0.8 also sent pairing_skipped, for "Do this later" on the pairing step.
      */
     fun onboardingFinished(ai: String) = log("onboarding_finished", "ai" to ai)
@@ -225,10 +225,13 @@ object Analytics {
         log(event, *params)
     }
 
-    /** A new free week (not one restored after a reinstall). The Google Ads conversion. */
+    /**
+     * A device's first time on the free plan (not after a reinstall, nor after a free week from before 1.2.0). The Google
+     * Ads conversion: it keeps the name it had for the free week, so its counts carry on.
+     */
     fun trialStarted() = log("trial_started")
 
-    /** The free week didn't start. [reason]: the app's error code, such as "trial_already_used" or "not_from_play". */
+    /** The free plan didn't start. [reason]: the app's error code, such as "device_not_supported" or "not_from_play". */
     fun trialFailed(reason: String) = log("trial_failed", "reason" to reason.lowercase())
 
     private fun log(event: String, vararg params: Pair<String, String>) {

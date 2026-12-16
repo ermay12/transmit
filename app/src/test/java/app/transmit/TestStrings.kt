@@ -26,6 +26,7 @@ object TestStrings {
     fun resolve(t: UiText): String = when (t) {
         is UiText.Res -> text(t.id).let { s -> if (t.args.isEmpty()) s else s.format(*t.args.map { if (it is UiText) resolve(it) else it }.toTypedArray()) }
         is UiText.Date -> "<date>"
+        is UiText.Day -> "<day>"
         is UiText.Plain -> t.text
     }
 

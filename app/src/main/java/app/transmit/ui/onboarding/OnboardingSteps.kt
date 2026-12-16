@@ -13,15 +13,15 @@ object OnboardingSteps {
     /** Pairing with Google Messages instead ("Use RCS with Google Messages instead"). */
     const val PAIR = 2
 
-    /** Turn on translation: only when the free week can't start. */
+    /** Turn on translation: only when the app couldn't turn it on by itself. */
     const val TRANSLATION = 3
 
     /**
-     * Where onboarding opens. With the role already held (granted, then the app was left before the free week
-     * started, for minutes or days), at "Make Transmit your texting app", which carries on to the inbox by itself.
+     * Where onboarding opens. With the role already held (granted, then the app was left before
+     * translation was turned on, for minutes or days), at "Make Transmit your texting app", which carries on to the inbox by itself.
      * In RCS mode (Google Messages paired, or paired before: an install from before 1.1.0 that paired but never
-     * finished, its free week failed or it isn't from Play), at pairing, which carries on as 1.0.9 did once paired:
-     * the free week, or Turn on translation. Otherwise at the start, as it always has.
+     * finished, turning translation on failed or it isn't from Play), at pairing, which carries on as 1.0.9 did once
+     * paired: translation on by itself, or Turn on translation. Otherwise at the start, as it always has.
      */
     fun first(mode: AppMode): Int = when (mode) {
         AppMode.SMS -> TEXTING_APP
@@ -62,6 +62,6 @@ object OnboardingSteps {
         else -> 2
     }
 
-    /** How many dots: Turn on translation only exists when the free week couldn't start, so it counts only then. */
+    /** How many dots: Turn on translation only exists when the app couldn't do it by itself, so it counts only then. */
     fun dots(step: Int): Int = if (step == TRANSLATION) 3 else 2
 }

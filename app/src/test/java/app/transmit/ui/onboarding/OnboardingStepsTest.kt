@@ -21,7 +21,7 @@ class OnboardingStepsTest {
     }
 
     /**
-     * Paired before 1.1.0 but never finished (the free week failed, or a GitHub copy): it carries on from pairing as
+     * Paired before 1.1.0 but never finished (turning translation on failed, or a GitHub copy): it carries on from pairing as
      * 1.0.9 did, to the free week or Turn on translation, and never sees "Make Transmit your texting app".
      */
     @Test

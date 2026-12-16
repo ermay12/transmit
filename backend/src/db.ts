@@ -12,6 +12,19 @@ export interface TrialRow {
   converted_at: number | null;
 }
 
+/** A device on the free plan (free.ts). */
+export interface FreeRow {
+  device_hash: string;
+  created_at: number;
+  /** NULL once the device subscribed. */
+  key_hash: string | null;
+  issued_at: number;
+  allowance_usd: number;
+  limit_usd: number;
+  check_at: number;
+  converted_at: number | null;
+}
+
 export interface SubscriptionRow {
   token_hash: string;
   token_enc: string;
@@ -53,6 +66,10 @@ export function endedAt(row: SubscriptionRow): number | null {
 
 export function trialStmt(db: D1Database, deviceHash: string): D1PreparedStatement {
   return db.prepare("SELECT * FROM trials WHERE device_hash = ?1").bind(deviceHash);
+}
+
+export function freeStmt(db: D1Database, deviceHash: string): D1PreparedStatement {
+  return db.prepare("SELECT * FROM free_plans WHERE device_hash = ?1").bind(deviceHash);
 }
 
 export function subscriptionStmt(db: D1Database, tokenHash: string): D1PreparedStatement {
@@ -154,4 +171,11 @@ export function secondsToNextUtcMidnight(now: number): number {
   const d = new Date(now);
   const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
   return Math.max(1, Math.ceil((next - now) / 1000));
+}
+
+/** The next Monday 00:00 UTC after `now`, when OpenRouter resets weekly limits. */
+export function nextUtcMonday(now: number): number {
+  const d = new Date(now);
+  const daysAhead = 7 - ((d.getUTCDay() + 6) % 7);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + daysAhead);
 }

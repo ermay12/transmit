@@ -216,7 +216,7 @@ class PurchasesTest {
     @Test
     fun alreadyOwnedRestoresAndAnActiveSubscriptionShowsWithNoError() = runBlocking {
         access.applyGrant(grant("old"), activate = true)
-        access.markEnded(EndReason.SUBSCRIPTION_ENDED)
+        access.markEnded()
         store.launchResult = LaunchResult.ALREADY_OWNED
         backend.restore = AccessResult.Granted(grant("bought-elsewhere"))
         assertEquals(LaunchResult.ALREADY_OWNED, purchases.buy(Activity(), Tier.STANDARD))
@@ -232,16 +232,16 @@ class PurchasesTest {
     @Test
     fun alreadyOwnedWithNothingActiveSaysPlayIsStillUpdating() = runBlocking {
         access.applyGrant(grant("old"), activate = true)
-        access.markEnded(EndReason.SUBSCRIPTION_ENDED)
+        access.markEnded()
         // Play's sheet itself answers ITEM_ALREADY_OWNED; the Worker says the purchase it lists has expired.
-        backend.restore = AccessResult.Ended(EndReason.SUBSCRIPTION_ENDED)
+        backend.restore = AccessResult.Ended
         emit(PurchaseUpdate.AlreadyOwned)
         val failed = withTimeout(5_000) { purchases.state.first { it is PurchaseUi.OwnedNotFound } } as PurchaseUi.OwnedNotFound
         assertEquals(
             "Google Play is still updating your subscription. Please try again in a few minutes.",
             TestStrings.text(AccessText.alreadyOwnedProblem(failed)),
         )
-        assertEquals(AiAccess.Ended(EndReason.SUBSCRIPTION_ENDED), access.current())
+        assertEquals(AiAccess.Free, access.current())
         purchases.resetState()
 
         // Play's own list says it's owned (the sheet never opens), and Play lists nothing that restores.
@@ -257,15 +257,17 @@ class PurchasesTest {
         )
     }
 
-    /** A free week that's running isn't ended by an old subscription Play still lists. */
+    /** The free plan isn't touched by an old subscription Play still lists. */
     @Test
-    fun alreadyOwnedDuringTheFreeWeekLeavesItRunning() = runBlocking {
-        access.applyGrant(Grant(Entitlement.Trial(System.currentTimeMillis() + 3 * 86_400_000L), "sk-trial", "th", 0.5, 0.4), activate = true)
+    fun alreadyOwnedOnTheFreePlanLeavesItRunning() = runBlocking {
+        access.applyGrant(Grant(Entitlement.Free(), "sk-free", "fh", 0.5, 0.4), activate = true)
         store.launchResult = LaunchResult.ALREADY_OWNED
-        backend.restore = AccessResult.Ended(EndReason.SUBSCRIPTION_ENDED)
+        backend.restore = AccessResult.Ended
         purchases.buy(Activity(), Tier.STANDARD)
         assertTrue(purchases.state.value is PurchaseUi.OwnedNotFound)
-        assertTrue(access.current() is AiAccess.Trial)
+        assertEquals(AiAccess.Free, access.current())
+        assertFalse(access.freeKeyPending())
+        assertEquals("sk-free", access.managedKey())
     }
 
     /** A refresh sends what Play has that isn't queued yet, and leaves a token that just failed to its retry job. */
@@ -297,18 +299,6 @@ class PurchasesTest {
         assertEquals(listOf("b"), queue.all().map { it.purchaseToken })
     }
 
-    @Test
-    fun theDay6ReminderIs24HoursBeforeTheEnd() {
-        val day = 86_400_000L
-        val now = 1_800_000_000_000L
-        assertEquals(6 * day, AccessWork.reminderDelay(now + 7 * day, now))
-        assertNull(AccessWork.reminderDelay(now + 12 * 3_600_000L, now))
-        assertTrue(AccessWork.reminderDue(AiAccess.Trial(now + day), now))
-        assertFalse(AccessWork.reminderDue(AiAccess.Trial(now + 3 * day), now))
-        assertFalse(AccessWork.reminderDue(AiAccess.Subscribed(Tier.STANDARD, null), now))
-        assertFalse(AccessWork.reminderDue(AiAccess.Trial(now - 1), now))
-    }
-
     private companion object {
         /** BillingResponseCode.ERROR, which a declined test card returns. */
         const val BILLING_ERROR = 6
@@ -317,7 +307,7 @@ class PurchasesTest {
     private class DeliveryBackend : AccessBackend {
         val results = HashMap<String, ArrayDeque<AccessResult>>()
         val sent = mutableListOf<String>()
-        override suspend fun startTrial() = AccessResult.Failed(AccessError(AccessErrorCode.SERVICE))
+        override suspend fun freePlan() = AccessResult.Failed(AccessError(AccessErrorCode.SERVICE))
         override suspend fun activatePurchase(purchase: PlayPurchase, currentKeyHash: String?): AccessResult {
             sent += purchase.purchaseToken
             return results[purchase.purchaseToken]?.removeFirstOrNull() ?: AccessResult.Failed(AccessError(AccessErrorCode.SERVICE))

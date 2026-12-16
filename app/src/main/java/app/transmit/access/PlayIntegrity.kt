@@ -18,16 +18,16 @@ import java.security.MessageDigest
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** Proof for `/v1/trial` that this is the Play copy of Transmit on a genuine device. */
-interface TrialAttestation {
-    /** Gets ready ahead of time (onboarding step 3, the plans screen), so starting the trial is quicker. */
+/** Proof for `/v1/free` that this is the Play copy of Transmit on a genuine device. */
+interface DeviceAttestation {
+    /** Gets ready ahead of time (onboarding, the plans screen), so turning translation on is quicker. */
     fun warm() {}
 
     /** A fresh token bound to [requestHash]. Throws [AttestationException] when none can be had. */
     suspend fun token(requestHash: String): String
 
     companion object {
-        /** `backend/API.md`: lowercase hex SHA-256 of "transmit-trial-v1:" + ANDROID_ID. */
+        /** `backend/API.md`: lowercase hex SHA-256 of "transmit-trial-v1:" + ANDROID_ID (named for the free week it began with). */
         fun requestHash(androidId: String): String =
             MessageDigest.getInstance("SHA-256")
                 .digest("transmit-trial-v1:$androidId".toByteArray(Charsets.UTF_8))
@@ -39,14 +39,14 @@ class AttestationException(val error: AccessError, cause: Throwable? = null) : E
 
 /**
  * Play Integrity's standard request. The token provider is prepared lazily (or by [warm]) and kept; a provider that
- * fails is prepared again once. The token itself is requested right before `/v1/trial`, since the Worker rejects
+ * fails is prepared again once. The token itself is requested right before `/v1/free`, since the Worker rejects
  * tokens older than 10 minutes.
  */
 class PlayIntegrity(
     context: Context,
     private val scope: CoroutineScope,
     private val cloudProjectNumber: Long = CLOUD_PROJECT_NUMBER,
-) : TrialAttestation {
+) : DeviceAttestation {
     private val appContext = context.applicationContext
     private val manager by lazy { IntegrityManagerFactory.createStandard(appContext) }
     private var prepared: Deferred<StandardIntegrityTokenProvider>? = null
@@ -88,7 +88,7 @@ class PlayIntegrity(
         /** Google Cloud project `transmit-515111`. */
         const val CLOUD_PROJECT_NUMBER = 36162671718L
 
-        /** No Play Store or Play services means the trial can't run on this device; a network blip is just that. */
+        /** No Play Store or Play services means the free plan can't run on this device; a network blip is just that. */
         fun errorFor(e: Throwable): AccessError {
             val code = (e as? StandardIntegrityException)?.errorCode
             val mapped = when (code) {

@@ -1,5 +1,7 @@
 # Transmit 1.0 (Google Play release): product spec
 
+**Since 1.2.0 (2026-12-16) there's no free week:** everyone has a free plan, 50¢ of AI a week with no end date. Wherever this spec says trial or free week, see `backend/API.md` (`/v1/free`) and `launch-checklist.md`, section 13.
+
 Owner: product (decisions below are made; flag problems rather than silently changing them).
 Backend contract: `backend/API.md` (written by the backend agent).
 Business plan and verified facts: the Claude Doc "Transmit: Google Play launch plan".

@@ -1,7 +1,12 @@
 package app.transmit.access
 
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.preferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
 import app.transmit.ai.Effort
 import app.transmit.ai.ProviderType
 import app.transmit.data.AppSettings
@@ -36,14 +41,14 @@ class AccessModelTest {
     fun everyStateSurvivesStoring() {
         val states = listOf(
             StoredAccess(),
-            StoredAccess(entitlement = Entitlement.Trial(now + day), keyHash = "h1", baseline = AllowanceBaseline(0.5, 0.2, now)),
+            StoredAccess(entitlement = Entitlement.Free(), keyHash = "h1", baseline = AllowanceBaseline(0.5, 0.2, now)),
             // The Worker's answer: spending as OpenRouter booked it a few minutes ago, the limit as it is now.
             StoredAccess(entitlement = Entitlement.Subscription(Tier.STANDARD, now + day), baseline = AllowanceBaseline(4.5, 4.4, now - 180_000, limitAt = now)),
             StoredAccess(entitlement = Entitlement.Subscription(Tier.PLUS, now + 30 * day, autoRenewing = false), lastKind = "SUBSCRIBED"),
-            StoredAccess(entitlement = Entitlement.Subscription(Tier.STANDARD, null), ended = EndReason.SUBSCRIPTION_ENDED),
-            StoredAccess(ownKey = true, entitlement = Entitlement.Trial(now + day)),
-            StoredAccess(offStripDismissed = true, warningDismissedFor = "trial:1", inUseElsewhere = true),
-            StoredAccess(entitlement = Entitlement.Trial(now + day), freeWeekNoticeDismissedFor = "trial:${now + day}|days"),
+            StoredAccess(ended = true),
+            StoredAccess(ownKey = true, entitlement = Entitlement.Free(keyPending = true, afterSubscription = true)),
+            StoredAccess(offStripDismissed = true, warningDismissedFor = "sub:1", inUseElsewhere = true),
+            StoredAccess(entitlement = Entitlement.Free(keyPending = true), usedUpDismissedFor = "free:1", freeNews = true),
             StoredAccess(entitlement = Entitlement.Subscription(Tier.PLUS, now + 9 * day, pendingSwitch = PlanSwitch(Tier.STANDARD, now + 9 * day)), keyHash = "h2"),
         )
         for (s in states) {
@@ -80,23 +85,140 @@ class AccessModelTest {
         assertFalse(worker.yieldsTo(AllowanceBaseline(4.5, 3.0, at = now - 1, limitAt = now + 1)))
     }
 
-    /** A dismissed free-week notice belongs to that free week: a later one shows its notices again. */
+    // ---- updating from before the free plan (version 1 of the store, up to 1.1.1) -------------------------------
+
+    private fun v1(entitlement: String? = null, ended: String? = null, ownKey: Boolean = false, more: androidx.datastore.preferences.core.MutablePreferences.() -> Unit = {}) =
+        mutablePreferencesOf(intPreferencesKey("version") to 1, booleanPreferencesKey("own_key") to ownKey).apply {
+            entitlement?.let { this[stringPreferencesKey("entitlement")] = it }
+            ended?.let { this[stringPreferencesKey("ended")] = it }
+            more()
+        }
+
+    /** Read, then stored and read again, as the app does on its first run after the update. */
+    private fun migrated(p: androidx.datastore.preferences.core.MutablePreferences): StoredAccess {
+        val s = AccessStore.decode(p) { error("migrated installs don't look at keys") }
+        AccessStore.encode(s, p)
+        assertEquals(s, AccessStore.decode(p) { false })
+        assertEquals(2, p[intPreferencesKey("version")])
+        return s
+    }
+
+    /** Running, past its end, or used up: the free week becomes the free plan, whose key is still to come. */
     @Test
-    fun aDismissedFreeWeekNoticeIsForThatFreeWeekOnly() {
-        val week = StoredAccess(entitlement = Entitlement.Trial(now + 3 * day))
-        assertNull(week.freeWeekNoticeDismissed)
-        assertEquals("days", week.copy(freeWeekNoticeDismissedFor = "trial:${now + 3 * day}|days").freeWeekNoticeDismissed)
-        assertEquals("last", week.copy(freeWeekNoticeDismissedFor = "trial:${now + 3 * day}|last").freeWeekNoticeDismissed)
-        assertNull(week.copy(freeWeekNoticeDismissedFor = "trial:${now - 9 * day}|last").freeWeekNoticeDismissed)
-        assertNull(StoredAccess(freeWeekNoticeDismissedFor = "trial:1|days").freeWeekNoticeDismissed)
+    fun anyFreeWeekBecomesTheFreePlan() {
+        fun trial(endsAt: Long, ended: String? = null) = migrated(
+            v1("trial", ended) {
+                this[longPreferencesKey("trial_ends_at")] = endsAt
+                this[stringPreferencesKey("key_hash")] = "old"
+                this[doublePreferencesKey("allowance_usd")] = 0.5
+                this[doublePreferencesKey("allowance_remaining_usd")] = 0.0
+                this[longPreferencesKey("allowance_at")] = now
+                this[stringPreferencesKey("free_week_notice_dismissed_for")] = "trial:$endsAt|last"
+            },
+        )
+        for (s in listOf(trial(now + 3 * day), trial(now - 20 * day), trial(now + day, "TRIAL_USED_UP"), trial(now - day, "TRIAL_EXPIRED"))) {
+            assertEquals(Entitlement.Free(keyPending = true), s.entitlement)
+            assertEquals(AiAccess.Free, s.resolve(now))
+            assertTrue(s.freeKeyDue(now))
+            // The old key's figures say nothing about the new allowance.
+            assertNull(s.allowanceBaseline(now))
+            assertNull(s.keyHash)
+            assertTrue(s.freeNews)
+        }
+    }
+
+    @Test
+    fun anEndedSubscriptionBecomesTheFreePlanAndAnActiveOneStays() {
+        fun sub(ended: String?) = migrated(
+            v1("subscription", ended) {
+                this[stringPreferencesKey("sub_tier")] = "PLUS"
+                this[longPreferencesKey("sub_period_ends_at")] = now + day
+                this[doublePreferencesKey("allowance_usd")] = 9.0
+            },
+        )
+        val over = sub("SUBSCRIPTION_ENDED")
+        assertEquals(Entitlement.Free(keyPending = true, afterSubscription = true), over.entitlement)
+        val active = sub(null)
+        assertEquals(AiAccess.Subscribed(Tier.PLUS, now + day), active.resolve(now))
+        assertEquals(9.0, active.baseline!!.allowanceUsd, 0.0)
+        assertFalse(active.freeKeyDue(now))
+        // A restore that found a lapsed subscription, with nothing else on the device.
+        assertEquals(Entitlement.Free(keyPending = true, afterSubscription = true), migrated(v1(null, "SUBSCRIPTION_ENDED")).entitlement)
+    }
+
+    /** Never turned on: it stays off (their messages would go to the AI provider), but the offer shows once more. */
+    @Test
+    fun translationNeverTurnedOnStaysOffAndIsOfferedAgain() {
+        val s = migrated(
+            v1 {
+                this[booleanPreferencesKey("off_strip_dismissed")] = true
+                this[booleanPreferencesKey("off_banner_dismissed")] = true
+            },
+        )
+        assertEquals(AiAccess.None, s.resolve(now))
+        assertFalse(s.freeKeyDue(now))
+        assertFalse(s.offStripDismissed)
+        assertFalse(s.offBannerDismissed)
+        assertTrue(s.freeNews)
+        // Dismissed again after the update, it stays dismissed.
+        val p = mutablePreferencesOf()
+        AccessStore.encode(s.copy(offBannerDismissed = true), p)
+        assertTrue(AccessStore.decode(p) { false }.offBannerDismissed)
+    }
+
+    @Test
+    fun theUsersOwnKeyStaysInUseAndANewInstallHasNoNews() {
+        val own = migrated(v1("trial", ownKey = true) { this[longPreferencesKey("trial_ends_at")] = now - day })
+        assertEquals(AiAccess.Byok, own.resolve(now))
+        // Nothing is fetched until they leave their key.
+        assertFalse(own.freeKeyDue(now))
+        assertTrue(own.copy(ownKey = false).freeKeyDue(now))
+        assertFalse(AccessStore.decode(preferencesOf()) { false }.freeNews)
+    }
+
+    // ---- the free plan's week ----------------------------------------------------------------------------------
+
+    @Test
+    fun theWeekBeginsOnMondayAtMidnightUtc() {
+        fun at(s: String) = java.time.Instant.parse(s).toEpochMilli()
+        val monday = at("2026-12-14T00:00:00Z")
+        assertEquals(monday, FreeWeek.start(monday))
+        assertEquals(monday, FreeWeek.start(at("2026-12-16T15:30:00Z")))
+        assertEquals(monday, FreeWeek.start(at("2026-12-20T23:59:59Z")))
+        assertEquals(at("2026-12-21T00:00:00Z"), FreeWeek.next(at("2026-12-20T23:59:59Z")))
+        assertEquals(at("2026-12-28T00:00:00Z"), FreeWeek.next(at("2026-12-21T00:00:00Z")))
+        assertEquals(at("2026-12-21T00:00:00Z"), AiAccess.Free.resetsAt(at("2026-12-16T15:30:00Z")))
+        assertEquals(5L, AiAccess.Subscribed(Tier.PLUS, 5L).resetsAt(now))
+        assertNull(AiAccess.None.resetsAt(now))
+    }
+
+    @Test
+    fun theAllowanceStartsOverEachWeekAndSoDoDismissals() {
+        val monday = FreeWeek.start(now)
+        val used = StoredAccess(entitlement = Entitlement.Free(), baseline = AllowanceBaseline(0.5, 0.0, now))
+        assertEquals(AllowanceBaseline(0.5, 0.0, now), used.allowanceBaseline(now))
+        val period = used.allowancePeriod(now)
+        val dismissed = used.copy(usedUpDismissedFor = period)
+        assertTrue(dismissed.usedUpDismissed(FreeWeek.next(now) - 1))
+
+        // The next week: all of it, counting calls since Monday; the banner is that week's own.
+        val next = FreeWeek.next(now)
+        assertEquals(AllowanceBaseline(0.5, 0.5, next), used.allowanceBaseline(next + 3 * day))
+        assertFalse(dismissed.usedUpDismissed(next))
+        assertFalse(period == used.allowancePeriod(next))
+        assertEquals(monday + 7 * day, next)
+        // After a reinstall only what was left came with the key, for that week.
+        val left = StoredAccess(entitlement = Entitlement.Free(), baseline = AllowanceBaseline(0.5, 0.2, now))
+        assertEquals(0.6, left.allowanceBaseline(now)!!.usedFraction(0.0), 1e-9)
+        assertEquals(0.0, left.allowanceBaseline(next)!!.usedFraction(0.0), 1e-9)
     }
 
     @Test
     fun modesResolveFromTheStoredState() {
-        val trial = StoredAccess(entitlement = Entitlement.Trial(now + 3 * day))
-        assertEquals(AiAccess.Trial(now + 3 * day), trial.resolve(now))
-        assertEquals(AiAccess.Ended(EndReason.TRIAL_EXPIRED), trial.resolve(now + 3 * day))
-        assertEquals(AiAccess.Ended(EndReason.TRIAL_USED_UP), trial.copy(ended = EndReason.TRIAL_USED_UP).resolve(now))
+        // The free plan has no end, and is on while its key is still to come.
+        assertEquals(AiAccess.Free, StoredAccess(entitlement = Entitlement.Free()).resolve(now + 3_000 * day))
+        assertEquals(AiAccess.Free, StoredAccess(entitlement = Entitlement.Free(keyPending = true)).resolve(now))
+        assertEquals(AiAccess.Ended, StoredAccess(ended = true).resolve(now))
 
         val sub = StoredAccess(entitlement = Entitlement.Subscription(Tier.STANDARD, now + day))
         assertEquals(AiAccess.Subscribed(Tier.STANDARD, now + day), sub.resolve(now))
@@ -115,7 +237,7 @@ class AccessModelTest {
     }
 
     @Test
-    fun aPlanWithRenewalOffWorksUntilItsEndAndThenHasEnded() {
+    fun aPlanWithRenewalOffWorksUntilItsEndAndThenTheFreePlanTakesOver() {
         val canceled = StoredAccess(entitlement = Entitlement.Subscription(Tier.PLUS, now + day, autoRenewing = false))
         val shown = canceled.resolve(now) as AiAccess.Subscribed
         assertTrue(shown.canceled)
@@ -123,7 +245,9 @@ class AccessModelTest {
         assertNull(shown.renewsAt)
         assertTrue(shown.canUseAi)
         // On the day, with the app open (the minute ticks re-resolve), before the Worker has said so.
-        assertEquals(AiAccess.Ended(EndReason.SUBSCRIPTION_ENDED), canceled.resolve(now + day))
+        assertFalse(canceled.freeKeyDue(now))
+        assertEquals(AiAccess.Free, canceled.resolve(now + day))
+        assertTrue(canceled.freeKeyDue(now + day))
         // Renewing: no end date, and the same moment is just the renewal (the Worker reports the new period).
         val renewing = StoredAccess(entitlement = Entitlement.Subscription(Tier.PLUS, now + day)).resolve(now + day) as AiAccess.Subscribed
         assertFalse(renewing.canceled)
@@ -134,14 +258,14 @@ class AccessModelTest {
     fun ownKeyWinsButKeepsTheEntitlementForLater() {
         val s = StoredAccess(ownKey = true, entitlement = Entitlement.Subscription(Tier.PLUS, null))
         assertSame(AiAccess.Byok, s.resolve(now))
-        assertTrue(s.hasActiveEntitlement(now))
-        assertFalse(StoredAccess(ownKey = true, entitlement = Entitlement.Trial(now - 1)).hasActiveEntitlement(now))
-        assertFalse(StoredAccess(ownKey = true).hasActiveEntitlement(now))
+        assertTrue(s.hasManaged(now))
+        assertTrue(StoredAccess(ownKey = true, entitlement = Entitlement.Free()).hasManaged(now))
+        assertFalse(StoredAccess(ownKey = true).hasManaged(now))
     }
 
     @Test
     fun onlyManagedModesAreManagedAndOnlyByokShowsAiDetails() {
-        val modes = listOf(AiAccess.None, AiAccess.Trial(now), AiAccess.Subscribed(Tier.PLUS, null), AiAccess.Ended(EndReason.TRIAL_EXPIRED), AiAccess.Byok)
+        val modes = listOf(AiAccess.None, AiAccess.Free, AiAccess.Subscribed(Tier.PLUS, null), AiAccess.Ended, AiAccess.Byok)
         assertEquals(listOf(false, true, true, false, false), modes.map { it.isManaged })
         assertEquals(listOf(false, true, true, false, true), modes.map { it.canUseAi })
         assertEquals(listOf(false, false, false, false, true), modes.map { it.showsAiDetails })
@@ -153,7 +277,7 @@ class AccessModelTest {
             provider = ProviderType.ANTHROPIC, translateModel = "claude-opus-5-5", tutorModel = "claude-opus-5-5",
             translateEffort = Effort.HIGH, tutorEffort = Effort.MAX, contextMessages = 2,
         )
-        val managed = mine.forAccess(AiAccess.Trial(now))
+        val managed = mine.forAccess(AiAccess.Free)
         assertEquals(ProviderType.OPENROUTER, managed.provider)
         assertEquals("google/gemma-4-31b-it", managed.translateModel)
         assertEquals("google/gemma-4-31b-it", managed.tutorModel)
@@ -181,7 +305,6 @@ class AccessModelTest {
     fun workerErrorsMapToWhatTheAppShows() {
         fun code(error: String, reason: String? = null, state: String? = null) =
             (AccessErrorCode.resultFor(error, reason, state) as AccessResult.Failed).error.code
-        assertEquals(AccessErrorCode.TRIAL_ALREADY_USED, code("trial_already_used"))
         assertEquals(AccessErrorCode.DEVICE_NOT_SUPPORTED, code("integrity_failed", reason = "device_integrity"))
         assertEquals(AccessErrorCode.NOT_FROM_PLAY, code("integrity_failed", reason = "app_not_recognized"))
         assertEquals(AccessErrorCode.NOT_FROM_PLAY, code("integrity_failed", reason = "unlicensed"))
@@ -193,10 +316,10 @@ class AccessModelTest {
         assertEquals(AccessErrorCode.SERVICE, code("upstream_error"))
         assertEquals(AccessErrorCode.SERVICE, code("something_new"))
 
-        val full = AccessErrorCode.resultFor("trial_capacity_reached", retryAfterSeconds = 3600) as AccessResult.Failed
-        assertEquals(AccessErrorCode.TRIALS_FULL, full.error.code)
-        assertEquals(3_600_000L, full.error.retryAfterMs)
-        assertEquals(AccessResult.Ended(EndReason.SUBSCRIPTION_ENDED), AccessErrorCode.resultFor("purchase_not_active", state = "refunded"))
+        val limited = AccessErrorCode.resultFor("rate_limited", retryAfterSeconds = 3600) as AccessResult.Failed
+        assertEquals(AccessErrorCode.RATE_LIMITED, limited.error.code)
+        assertEquals(3_600_000L, limited.error.retryAfterMs)
+        assertEquals(AccessResult.Ended, AccessErrorCode.resultFor("purchase_not_active", state = "refunded"))
         assertNull((AccessErrorCode.resultFor("busy") as AccessResult.Failed).error.retryAfterMs)
     }
 }

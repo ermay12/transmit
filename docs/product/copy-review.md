@@ -1,5 +1,39 @@
 **Approved by the developer on 2026-11-19: all copy in this file, as it stands at 1.0.0-beta6 (3e29e19).** Copy changed after that needs a new review.
 
+## 1.2.0: the free plan (2026-12-16)
+
+The free week's strings are gone; rows below that still name it (`access_start_trial`, `trial_failed_*`, `banner_trial_*`, `banner_free_week_*`, `allowance_trial*`, `ended_free_week`…) are history. The owner's rule: **no app copy says "free" or mentions cost**, except the one-time notification (`CopyTest.onlyTheNewsSaysFree`). The notification is the owner's wording. The owner saw the rest in screenshots on 2026-12-16, but hasn't approved it line by line.
+
+| Where | String resource | English text |
+| --- | --- | --- |
+| Home banner, chat sheet, chat strip: the button that turns translation on | `access_turn_on` | Turn on |
+| Home banner, Plans and the used-up dialog | `access_week_used` | You've used this week's translations |
+| A copy not installed from Google Play | `play_needed_translate` | Translation needs Transmit installed from Google Play. |
+| Turning translation on failed | `turn_on_failed_title` | Couldn't turn on translation |
+| Turning translation on failed: the device isn't supported | `turn_on_failed_device` | Translation on this device needs a subscription. |
+| Turning translation on failed: too many attempts | `turn_on_failed_rate_limited` | Too many attempts from this network. Try again later. |
+| Turning translation on failed: already running | `turn_on_failed_busy` | Still working on it. Try again in a moment. |
+| Turning translation on failed: anything else | `turn_on_failed_other` | Translation couldn't be turned on right now. Try again later. |
+| On a message or draft that couldn't be translated | `ai_week_used` | You've used this week's translations. |
+| Sheet when translation is off | `block_off_body` | Turn it on to read your messages in the language you're practicing and get help with your replies. |
+| Sheet when the week is used up (%1$s: "Sunday", or the time on the day itself) | `block_week_resets` | You can translate again from %1$s. A plan gives you more translations each month. |
+| Chat strip while it turns on | `strip_starting` | Turning on translation… |
+| Home banner while it turns on | `banner_starting` | Turning on… |
+| Home banner when translation is off | `banner_off_body` | Read your texts in the language you're practicing. |
+| Home banner when the week is used up | `banner_week_resets` | You can translate again from %1$s. |
+| Settings, for everyone without a plan | `settings_plans` | Transmit plans |
+| Settings, under "Transmit plans" | `settings_plans_summary` | For people who translate a lot |
+| Settings, under "Transmit plans" when the week is used up | `settings_week_used` | You've used this week's translations. You can translate again from %1$s. |
+| Settings → Advanced, with an own key | `settings_switch_to_managed` | Stop using my own key |
+| Settings → Advanced, with an own key | `settings_switch_to_managed_summary` | Transmit can translate without one |
+| Plans, without a subscription | `plans_headline_free` | Get more translations |
+| Plans, without a subscription | `plans_free_compared` | You have around 300 translations a week now. A plan gives you more. |
+| Android's notification settings | `notify_plan_channel_description` | News about your plan |
+| One-time notification (owner's wording) | `notify_free_title` | Transmit is now free for everyone |
+| One-time notification (owner's wording) | `notify_free_body` | No subscription or trial needed anymore |
+
+## 1.1.0: SMS mode
+
 **Not yet reviewed (SMS mode, 1.1.0, 2026-12-05, branch `sms-mode`):** the new first run, the SMS inbox's banner, Turn on RCS and Connect Google Messages. Draft copy from `docs/product/sms-mode.md`. Connect Google Messages reuses the approved pairing-step lines (`onboarding_pair_sign_in`, `onboarding_pair_emoji`, `onboarding_pair_return`, `onboarding_pair_connect`), and Turn on RCS reuses `onboarding_pair_return` and `action_not_now`; only the strings below are new. Owner's rule: no onboarding copy mentions AI.
 
 **Owner-approved 2026-12-05** (marked below): step 2's button reads "Continue with SMS" (`onboarding_sms_continue`; the other steps keep `onboarding_continue`, "Continue"); the note under it (`onboarding_translation_note`, "Your texts are translated · Privacy policy") is removed, string and all; the banner and Settings' Turn on RCS subtitle read "You will miss RCS group chats until you set up RCS"; and the sign-in step reads "Sign in to the Google account that Google Messages uses" on Connect Google Messages and on onboarding's Pair step, which share the string. The Pairing screen's own line (`pair_step_sign_in`) is a separate string; the owner had it match on 2026-12-06, after 1.1.0 (268) was submitted, so it ships in the release after 1.1.0.

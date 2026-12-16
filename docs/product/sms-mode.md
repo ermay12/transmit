@@ -1,5 +1,7 @@
 # SMS mode and the new first run (1.1.0)
 
+**Since 1.2.0 (2026-12-16) the free plan takes the free week's place** (50¢ of AI a week, no end date). It starts silently at the same point, and "After the free week" below no longer applies.
+
 Agreed with the owner on 2026-12-04. Branch `sms-mode`. One release; other Play updates pause while its SMS-permission review runs.
 
 **Goal:** a new user sees their own texts translated within seconds of opening the app. Nothing else matters as much. We accept later friction (missed RCS texts, a multi-step switch to RCS) in exchange.

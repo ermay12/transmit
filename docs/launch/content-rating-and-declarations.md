@@ -54,9 +54,9 @@ Transmit does nothing useful until it's paired with Google Messages, and pairing
 
 So you can't give reviewers credentials, as [App access](https://support.google.com/googleplay/android-developer/answer/15748846) asks ("sign-in details must be accessible at all times, reusable, and valid regardless of user location"). A test Google account would send the pairing prompt to *your* phone, and someone would have to tap it at the moment of review. The page also asks paywalled apps to give access that lets reviewers "fully and freely access" the app.
 
-The free week may also fail for a reviewer:
+The free week may also fail for a reviewer (from 1.2.0 it's the free plan, which has the first limit below but not the second):
 
-- It needs a build Play recognizes, `LICENSED` to the reviewer's account, on a device that passes integrity (`backend/src/trial.ts`).
+- It needs a build Play recognizes, `LICENSED` to the reviewer's account, on a device that passes integrity (`backend/src/device.ts`).
 - Each device gets one free week, so a reviewer device that tested an earlier version gets `trial_already_used`.
 
 ### What to do
@@ -221,3 +221,11 @@ What changed:
 - Paste the same text in the SMS declaration's restricted-access step.
 - The filled-in copy is `~/.config/transmit/app-access-text-1.1.0.txt` (outside the repo, next to 1.0.8's `app-access-text.txt`).
 - If 1.1.0 is rejected and you ship a 1.0.x update instead, paste the earlier text back.
+
+## For 1.2.0 (the free plan)
+
+**Draft (2026-12-16), not in Play Console.** It replaces 1.1.0's text in the same entry when you submit 1.2.0. Only the sentence about the free week changes: translation now turns on by itself wherever Play Integrity passes, and the key is for review devices where it doesn't. 482 of the 500 characters with the 73-character key (checked by script):
+
+> No login needed. Pick your languages. On "Make Transmit your texting app" tap Continue with SMS and make Transmit the default SMS app. Texts on the phone and new ones show translated. Not translated? On "Turn on translation" (or in Settings > Advanced) tap "Use my own AI key", choose OpenRouter, paste the key below, tap Save. No SIM? Long-press that heading for a demo inbox.
+>
+> OpenRouter key for reviewers: [REVIEW KEY]

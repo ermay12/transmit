@@ -98,6 +98,7 @@ describe("config", () => {
     const base = await world.env();
     const c = loadConfig(base);
     expect(c).toMatchObject({
+      freeWeeklyUsd: 0.5,
       trialAllowanceUsd: 0.5,
       trialDurationMs: 7 * 86_400_000,
       trialDailyBudgetUsd: 100_000,
@@ -108,7 +109,7 @@ describe("config", () => {
       "transmit_plus/yearly": 100,
       transmit_plus: 9,
     });
-    expect(() => loadConfig({ ...base, TRIAL_ALLOWANCE_USD: "lots" })).toThrow();
+    expect(() => loadConfig({ ...base, FREE_WEEKLY_USD: "lots" })).toThrow();
   });
 });
 

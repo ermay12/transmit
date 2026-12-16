@@ -8,7 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 
 /**
  * Release builds: the Worker, Play Integrity and Play Billing. A copy not installed from Play (a GitHub APK) can't
- * start a trial or buy, and works in BYOK.
+ * have the free plan or buy, and works in BYOK.
  */
 object AccessBuild {
     @Suppress("UNUSED_PARAMETER")

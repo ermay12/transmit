@@ -3,10 +3,12 @@ package app.transmit.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.transmit.AppContainer
+import app.transmit.UiText
+import app.transmit.access.AccessErrorCode
 import app.transmit.access.AiAccess
 import app.transmit.access.RefreshTrigger
 import app.transmit.ui.access.AccessText
-import app.transmit.ui.access.TrialStarter
+import app.transmit.ui.access.TurnOnTranslation
 import app.transmit.ai.AiException
 import app.transmit.ai.Effort
 import app.transmit.ai.ModelInfo
@@ -69,17 +71,26 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     val accessManager get() = c.access
     val access = c.access.access
     val allowance = c.access.allowance
-    val trial = TrialStarter(viewModelScope, c.access)
+    val turnOn = TurnOnTranslation(viewModelScope, c.access)
     val restoring = MutableStateFlow(false)
 
-    /** The user's own key from now on; a trial or subscription stays for a switch back. */
+    /** The user's own key from now on; the free plan or a subscription stays for a switch back. */
     fun useOwnKey() = launch { c.access.useOwnKey() }
 
     /** "Not now". */
     fun turnOffAi() = launch { c.access.turnOff() }
 
-    /** Back to the trial or subscription; [onNoPlan] when there's none left (show the plans). */
-    fun switchToManaged(onNoPlan: () -> Unit) = launch { if (!c.access.useManaged()) onNoPlan() }
+    /**
+     * Back to the subscription or the free plan. The user's key stays in use if that didn't work: [onCant] when this phone
+     * can't have the free plan (show the plans), and [onMessage] with the reason for a passing problem.
+     */
+    fun switchToManaged(onCant: () -> Unit, onMessage: (String) -> Unit) = launch {
+        when (val code = c.access.useManaged()?.code) {
+            null -> Unit
+            AccessErrorCode.DEVICE_NOT_SUPPORTED, AccessErrorCode.NOT_FROM_PLAY -> onCant()
+            else -> onMessage(UiText.res(AccessText.turnOnFailure(code)).resolve(c.context))
+        }
+    }
 
     fun restore(onResult: (String) -> Unit) {
         if (restoring.value) return
@@ -94,11 +105,11 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     /** Settings is showing: bring the plan up to date (at most every 30 s), while the last known state stays. */
     fun shown() = c.planRefresh.request(RefreshTrigger.SETTINGS_OPENED)
 
-    /** Installed from Google Play: only then are the free week and subscriptions offered. */
+    /** Installed from Google Play: only then are the free plan and subscriptions offered. */
     val canBuy get() = c.purchases.available
 
-    /** Gets Play Integrity ready while the user reads about the free week. */
-    fun warmTrial() = c.trialCheck.warm()
+    /** Gets Play Integrity ready before translation is turned on. */
+    fun warmDeviceCheck() = c.deviceCheck.warm()
 
     fun unpair() {
         viewModelScope.launch { c.bridge.unpair() }
@@ -155,7 +166,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
 
     /**
      * Removing the key the app translates with also leaves own-key mode, which has nothing to use without it: back to
-     * the free week or plan if one still gives AI, otherwise to no AI (or "ended"), so the app offers the way back.
+     * the free plan or a subscription if there is one, otherwise to no AI (or "ended"), so the app offers the way back.
      */
     fun removeKey(p: ProviderType) {
         c.ai.setApiKey(p, null)

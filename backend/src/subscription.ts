@@ -8,7 +8,8 @@
 import { planAllowance } from "./config";
 import type { Ctx } from "./context";
 import { encrypt, keyedHash } from "./crypto";
-import { firstRow, getSubscription, Lease, putSubscription, subscriptionStmt, type SubscriptionRow, trialStmt, type TrialRow } from "./db";
+import { firstRow, type FreeRow, freeStmt, getSubscription, Lease, putSubscription, subscriptionStmt, type SubscriptionRow, trialStmt, type TrialRow } from "./db";
+import { FREE_IDLE_MS } from "./free";
 import { type PurchaseLineItem, type SubscriptionPurchaseV2, VOIDED_MAX_LOOKBACK_MS } from "./google";
 import { ApiError, json, log, optionalBoolean, optionalString, readJson, requiredString } from "./http";
 import { isoSeconds, type KeyInfo, money } from "./openrouter";
@@ -320,8 +321,8 @@ export async function handleSubscription(ctx: Ctx, request: Request): Promise<Re
   // One D1 round trip: take the purchase's lease and read everything the sync needs up front.
   const lease = new Lease(ctx.db, `sub:${tokenHash}`, now, () => shareTokenWrites(ctx));
   const first = [lease.acquire(), subscriptionStmt(ctx.db, tokenHash), readSharedToken(ctx.db)];
-  if (deviceHash) first.push(trialStmt(ctx.db, deviceHash));
-  const [locked, row, token, trial] = await ctx.db.batch(first);
+  if (deviceHash) first.push(trialStmt(ctx.db, deviceHash), freeStmt(ctx.db, deviceHash));
+  const [locked, row, token, trial, free] = await ctx.db.batch(first);
   if (!lease.took(locked)) throw new ApiError("busy", "A request for this purchase is already in progress.");
   try {
     await adoptSharedToken(ctx, firstRow<{ value: string }>(token)?.value);
@@ -334,6 +335,7 @@ export async function handleSubscription(ctx: Ctx, request: Request): Promise<Re
       row: firstRow<SubscriptionRow>(row),
       deviceHash,
       trial: firstRow<TrialRow>(trial),
+      free: firstRow<FreeRow>(free),
       now,
     });
   } finally {
@@ -353,6 +355,8 @@ interface SyncArgs {
   deviceHash?: string;
   /** The trial of the device in `androidId`, if any. */
   trial: TrialRow | null;
+  /** Its free plan, if any. */
+  free: FreeRow | null;
   now: number;
 }
 
@@ -452,6 +456,15 @@ async function sync(ctx: Ctx, lease: Lease, a: SyncArgs): Promise<Response> {
             : "UPDATE trials SET converted_at = ?2 WHERE device_hash = ?1",
         )
         .bind(a.deviceHash, a.now),
+    );
+  }
+
+  // So does its free plan. If the subscription ends, the app asks for a new free key.
+  if (a.deviceHash && a.free?.key_hash && (await ctx.openrouter.deleteQuietly(a.free.key_hash))) {
+    statements.push(
+      ctx.db
+        .prepare("UPDATE free_plans SET converted_at = ?3, key_hash = NULL, check_at = ?4 WHERE device_hash = ?1 AND key_hash = ?2")
+        .bind(a.deviceHash, a.free.key_hash, a.now, a.now + FREE_IDLE_MS),
     );
   }
 

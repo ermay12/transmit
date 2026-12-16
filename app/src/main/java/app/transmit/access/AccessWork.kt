@@ -12,14 +12,18 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.transmit.app
+import java.time.Duration
+import java.time.LocalTime
+import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
-/** Background work for AI access: purchase delivery, the daily refresh, and the day-6 trial reminder. */
+/** Background work for AI access: purchase delivery, the daily refresh, and telling existing users about the free plan. */
 object AccessWork {
     private const val DELIVERY = "purchase-delivery"
     private const val REFRESH = "access-refresh"
-    private const val REMINDER = "trial-reminder"
-    private const val DAY_MS = 24 * 3_600_000L
+    private const val FREE_NEWS = "free-news"
+    /** Versions before 1.2.0: "Your free week ends tomorrow". */
+    private const val OLD_REMINDER = "trial-reminder"
 
     private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
@@ -40,23 +44,24 @@ object AccessWork {
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(REFRESH, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
-    /** "Your free week ends tomorrow", 24 h before [endsAt]. A new trial (or a re-issued one) replaces it. */
-    fun scheduleTrialReminder(context: Context, endsAt: Long, now: Long = System.currentTimeMillis()) {
-        val delay = reminderDelay(endsAt, now) ?: return
-        val request = OneTimeWorkRequestBuilder<TrialReminderWorker>().setInitialDelay(delay, TimeUnit.MILLISECONDS).build()
-        WorkManager.getInstance(context).enqueueUniqueWork(REMINDER, ExistingWorkPolicy.REPLACE, request)
+    /**
+     * [FreeNewsWorker], for an install from before the free plan: now, or after [delay]. [again] is for the worker
+     * itself, to run once more later.
+     */
+    fun scheduleFreeNews(context: Context, delay: Duration = Duration.ZERO, again: Boolean = false) {
+        val request = OneTimeWorkRequestBuilder<FreeNewsWorker>()
+            .setConstraints(online)
+            .setInitialDelay(delay.toMillis(), TimeUnit.MILLISECONDS)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.MINUTES)
+            .build()
+        val policy = if (again) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP
+        WorkManager.getInstance(context).enqueueUniqueWork(FREE_NEWS, policy, request)
     }
 
-    fun cancelTrialReminder(context: Context) {
-        WorkManager.getInstance(context).cancelUniqueWork(REMINDER)
+    /** A free week that was running had a reminder set for its sixth day. */
+    fun cancelOldReminder(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(OLD_REMINDER)
     }
-
-    /** Null when the reminder's time has passed (a trial restored on its last day). */
-    fun reminderDelay(endsAt: Long, now: Long): Long? = (endsAt - DAY_MS - now).takeIf { it >= 0 }
-
-    /** The reminder still applies: the trial is running and ends within a day and a bit. */
-    fun reminderDue(access: AiAccess, now: Long): Boolean =
-        access is AiAccess.Trial && access.endsAt > now && access.endsAt - now <= DAY_MS + 3_600_000L
 }
 
 class PurchaseDeliveryWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -77,10 +82,67 @@ class AccessRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
     }
 }
 
-class TrialReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+/** Whether and when to tell an existing user that Transmit is free now. */
+enum class FreeNews {
+    POST,
+
+    /** It's night: post in the morning. */
+    MORNING,
+
+    /** The free plan's key isn't here yet, so for them it wouldn't be true yet: try again later. */
+    LATER,
+
+    /** Nothing to tell them. */
+    SKIP,
+    ;
+
+    companion object {
+        private val FROM: LocalTime = LocalTime.of(9, 0)
+        private val UNTIL: LocalTime = LocalTime.of(20, 0)
+
+        /**
+         * [before] is the mode before the free plan's key was asked for, and [after] the one since. Subscribers and
+         * people on their own key aren't told (owner, 2026-12-16), nor is anyone whose copy or device can't have the
+         * free plan. Someone who never turned translation on is: for them it's the reason to.
+         */
+        fun decide(before: AiAccess, after: AiAccess, keyPending: Boolean, fromPlay: Boolean, canPost: Boolean, at: LocalTime): FreeNews = when {
+            !fromPlay || !canPost -> SKIP
+            after is AiAccess.Subscribed || after == AiAccess.Byok || after == AiAccess.Ended -> SKIP
+            after == AiAccess.None && before == AiAccess.Free -> SKIP
+            after == AiAccess.Free && keyPending -> LATER
+            at < FROM || at >= UNTIL -> MORNING
+            else -> POST
+        }
+
+        /** From [now] until the next time it may be posted. */
+        fun untilMorning(now: ZonedDateTime): Duration {
+            val today = now.with(FROM)
+            return Duration.between(now, if (today > now) today else now.plusDays(1).with(FROM))
+        }
+    }
+}
+
+/**
+ * Once per install from before the free plan (1.2.0), after the update: gets the free plan's key for someone whose free
+ * week or subscription had ended or was running, then posts "Transmit is now free for everyone", in the daytime.
+ */
+class FreeNewsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val c = applicationContext.app.container
-        if (AccessWork.reminderDue(c.access.current(), System.currentTimeMillis())) c.notifier.notifyTrialEndsTomorrow(c.purchases.available)
+        val access = c.access
+        if (!access.freeNewsDue()) return Result.success()
+        val before = access.current()
+        val after = access.ready()
+        when (FreeNews.decide(before, after, access.freeKeyPending(), c.purchases.available, c.notifier.canPost(), LocalTime.now())) {
+            FreeNews.LATER -> return Result.retry()
+            FreeNews.MORNING -> {
+                AccessWork.scheduleFreeNews(applicationContext, FreeNews.untilMorning(ZonedDateTime.now()), again = true)
+                return Result.success()
+            }
+            FreeNews.POST -> c.notifier.notifyFreeNews()
+            FreeNews.SKIP -> Unit
+        }
+        access.freeNewsDone()
         return Result.success()
     }
 }

@@ -1,4 +1,4 @@
-// Per-client limits on the two POST endpoints, so junk calls can't use up
+// Per-client limits on the POST endpoints, so junk calls can't use up
 // Google's quotas (Play Integrity allows 10,000 checks a day) or the Worker's
 // free allowance. A client is an IPv4 address or an IPv6 /64 (one phone or
 // one home network gets a whole /64).
@@ -7,10 +7,10 @@
 // day. The address itself is never stored or logged, and a network's hash
 // changes every day, so counts can't be linked across days.
 //
-// - Every call to /v1/trial and /v1/subscription first passes a Workers Rate
+// - Every call to /v1/free, /v1/trial and /v1/subscription first passes a Workers Rate
 //   Limiting binding: a few dozen calls per minute, counted per Cloudflare
 //   location, with no storage or subrequest cost (limits in wrangler.jsonc).
-// - /v1/trial also counts calls per client per UTC day in D1 (trial.ts),
+// - /v1/free and /v1/trial also count calls per client per UTC day in D1 (device.ts),
 //   because a per-minute limit alone still lets one address make thousands of
 //   Integrity checks a day. The scheduled job deletes those counts once their
 //   day is over.

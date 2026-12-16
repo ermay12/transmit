@@ -193,7 +193,7 @@ interface TransmitDao {
     @Insert
     suspend fun insertUsage(usage: UsageEntity)
 
-    // The user's own spending, for BYOK budgets and the Usage screen. Managed calls (trial, subscription) count
+    // The user's own spending, for BYOK budgets and the Usage screen. Managed calls (free plan, subscription) count
     // against the allowance instead.
     @Query("SELECT COALESCE(SUM(costUsd), 0) FROM usage WHERE at >= :since AND provider != 'MANAGED'")
     fun spentSinceFlow(since: Long): Flow<Double>
@@ -213,7 +213,7 @@ interface TransmitDao {
     @Query("SELECT purpose, SUM(costUsd) AS cost, COUNT(*) AS calls, SUM(inputTokens) AS inputTokens, SUM(outputTokens) AS outputTokens FROM usage WHERE at >= :since AND provider != 'MANAGED' GROUP BY purpose ORDER BY cost DESC")
     fun spendByPurpose(since: Long): Flow<List<PurposeSpend>>
 
-    /** Trial and subscription spending, each call's `usage.cost`: the local tally of the managed allowance. */
+    /** Free plan and subscription spending, each call's `usage.cost`: the local tally of the managed allowance. */
     @Query("SELECT COALESCE(SUM(costUsd), 0) FROM usage WHERE at >= :since AND provider = 'MANAGED'")
     fun managedSpentSinceFlow(since: Long): Flow<Double>
 

@@ -9,17 +9,21 @@ import app.transmit.ui.access.usedUpStrip
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -35,9 +39,11 @@ class AccessManagerTest {
     private lateinit var scope: CoroutineScope
     private val vault = MapVault()
     private val spent = MutableStateFlow(0.0)
+    /** Spending by when it was logged, for tests that cross a week. */
+    private val ledger = HashMap<Long, Double>()
     private val backend = ScriptedBackend()
     private var foreground = true
-    private var backgroundEnds = mutableListOf<EndReason>()
+    private var backgroundEnds = 0
 
     private var stores = 0
     private var check: AllowanceCheck = AllowanceCheck.Unavailable
@@ -54,17 +60,18 @@ class AccessManagerTest {
         clock: () -> Long = System::currentTimeMillis,
         grace: Long = AccessManager.PERIOD_END_GRACE_MS,
         retry: Long = AccessManager.PERIOD_END_RETRY_MS,
+        spend: (Long) -> Flow<Double> = { spent },
     ): AccessManager {
         val store = AccessStore(PreferenceDataStoreFactory.create(scope = scope) { file }) {
             vault.has(ProviderType.OPENROUTER.secretName)
         }
         return AccessManager(
-            store, vault, backend, { check }, { spent }, scope, isForeground = { foreground }, clock = clock,
+            store, vault, backend, { check }, spend, scope, isForeground = { foreground }, clock = clock,
             usageLagMs = lag, periodEndGraceMs = grace, periodEndRetryMs = retry,
         ).also {
             it.listener = object : AccessListener {
-                override fun onEndedInBackground(reason: EndReason) {
-                    backgroundEnds += reason
+                override fun onEndedInBackground() {
+                    backgroundEnds++
                 }
 
                 override fun onInUseElsewhereInBackground() {
@@ -79,8 +86,12 @@ class AccessManagerTest {
 
     private val refused = AiException("OpenRouter: User not found.", AiException.Kind.AUTH, httpStatus = 401)
 
-    private fun trialGrant(remaining: Double = 0.5) =
-        Grant(Entitlement.Trial(System.currentTimeMillis() + 7 * day), "sk-managed", "hash", 0.5, remaining)
+    private fun freeGrant(remaining: Double = 0.5, key: String = "sk-free") = Grant(Entitlement.Free(), key, "freehash", 0.5, remaining)
+
+    private fun failed(code: AccessErrorCode) = AccessResult.Failed(AccessError(code))
+
+    /** A subscription has ended and the free plan is taking over, or has. */
+    private fun assertFreeAfterSubscription(m: AccessManager) = runBlocking { assertEquals(AiAccess.Free, m.current()) }
 
     private fun subGrant(tier: Tier = Tier.STANDARD, remaining: Double = 4.5) =
         Grant(Entitlement.Subscription(tier, System.currentTimeMillis() + 20 * day), "sk-sub", "subhash", 4.5, remaining, purchaseToken = "tok")
@@ -100,58 +111,287 @@ class AccessManagerTest {
         vault.put(ProviderType.OPENROUTER.secretName, "sk-or-mine")
         val m = manager()
         assertEquals(AiAccess.Byok, m.current())
-        backend.trial = AccessResult.Granted(trialGrant())
-        assertNull(m.startTrial())
-        assertTrue(m.current() is AiAccess.Trial)
-        assertEquals("sk-managed", m.managedKey())
+        backend.free = AccessResult.Granted(freeGrant())
+        assertNull(m.turnOnFree())
+        assertEquals(AiAccess.Free, m.current())
+        assertEquals("sk-free", m.managedKey())
         assertEquals("sk-or-mine", vault.get(ProviderType.OPENROUTER.secretName))
 
         // BYOK and back: neither key is lost.
         m.useOwnKey()
         assertEquals(AiAccess.Byok, m.current())
-        assertEquals("sk-managed", m.managedKey())
-        assertTrue(m.useManaged())
-        assertTrue(m.current() is AiAccess.Trial)
+        assertEquals("sk-free", m.managedKey())
+        assertNull(m.useManaged())
+        assertEquals(AiAccess.Free, m.current())
+        // The key it had still works: no other one is made.
+        assertEquals(1, backend.frees)
         assertEquals("sk-or-mine", vault.get(ProviderType.OPENROUTER.secretName))
     }
 
     @Test
-    fun switchingBackWithoutAPlanSaysSo() = runBlocking {
+    fun leavingTheUsersOwnKeyTurnsTheFreePlanOnOrLeavesTheKeyInUse() = runBlocking {
         val m = manager()
         m.useOwnKey()
-        assertFalse(m.useManaged())
+        backend.free = failed(AccessErrorCode.DEVICE_NOT_SUPPORTED)
+        assertEquals(AccessErrorCode.DEVICE_NOT_SUPPORTED, m.useManaged()?.code)
         assertEquals(AiAccess.Byok, m.current())
+        backend.free = AccessResult.Granted(freeGrant())
+        assertNull(m.useManaged())
+        assertEquals(AiAccess.Free, m.current())
     }
 
     @Test
-    fun aTrialThatCantStartLeavesTranslationOff() = runBlocking {
+    fun whenItCantBeTurnedOnTranslationStaysOff() = runBlocking {
         val m = manager()
-        for (code in listOf(AccessErrorCode.TRIAL_ALREADY_USED, AccessErrorCode.DEVICE_NOT_SUPPORTED, AccessErrorCode.NOT_FROM_PLAY, AccessErrorCode.TRIALS_FULL)) {
-            backend.trial = AccessResult.Failed(AccessError(code))
-            assertEquals(code, m.startTrial()?.code)
+        for (code in listOf(AccessErrorCode.DEVICE_NOT_SUPPORTED, AccessErrorCode.NOT_FROM_PLAY, AccessErrorCode.RATE_LIMITED)) {
+            backend.free = failed(code)
+            // Asked by the user each time, so never held back.
+            assertEquals(code, m.turnOnFree()?.code)
             assertEquals(AiAccess.None, m.current())
         }
-        backend.throwOnTrial = true
-        assertEquals(AccessErrorCode.SERVICE, m.startTrial()?.code)
+        backend.throwOnFree = true
+        assertEquals(AccessErrorCode.SERVICE, m.turnOnFree()?.code)
+    }
+
+    /** A second tap, or a tap while the automatic start is still on its way, doesn't make a second key. */
+    @Test
+    fun turningItOnTwiceAsksOnce() = runBlocking {
+        val m = manager()
+        backend.free = AccessResult.Granted(freeGrant())
+        val taps = List(2) { scope.async { m.turnOnFree() } }
+        taps.forEach { assertNull(it.await()) }
+        assertEquals(1, backend.frees)
+        assertEquals(AiAccess.Free, m.current())
+    }
+
+    // ---- the free plan -------------------------------------------------------------------------
+
+    /** Running out of a week's AI ends nothing: calls are blocked until Monday, then work again by themselves. */
+    @Test
+    fun aUsedUpWeekBlocksUntilMondayAndThenStartsOver() = runBlocking {
+        var now = FreeWeek.start(System.currentTimeMillis()) + 2 * day
+        val m = manager(clock = { now }, spend = { since -> flowOf(ledger.filterKeys { it >= since }.values.sum()) })
+        m.applyGrant(freeGrant(), activate = true)
+        ledger[now + 1] = 0.3
+        now += 60_000
+        assertFalse(m.allowanceUsedUp())
+        assertEquals(60, m.allowanceNow()!!.percent)
+        ledger[now] = 0.2
+        now += 60_000
+        check = AllowanceCheck.UsedUp
+        assertTrue(m.allowanceUsedUp())
+        assertEquals(AiAccess.Free, m.current())
+        assertEquals(FreeWeek.next(now), m.allowanceNow()!!.resetsAt)
+        // Never asked the Worker for anything: the week is OpenRouter's.
+        assertEquals(0, backend.refreshes)
+        assertEquals(0, backend.frees)
+
+        now = FreeWeek.next(now)
+        assertFalse(m.allowanceUsedUp())
+        assertEquals(0, m.allowanceNow()!!.percent)
+        ledger[now + 5] = 0.05
+        assertEquals(10, m.allowanceNow()!!.percent)
+        // OpenRouter's figures count again, from this week on; one from before Monday doesn't.
+        now += 60_000
+        check = AllowanceCheck.Reading(0.0, now - OpenRouterAllowance.LAG_MS)
+        m.reconcile()
+        assertEquals(10, m.allowanceNow()!!.percent)
+        now += day
+        check = AllowanceCheck.Reading(0.1, now - OpenRouterAllowance.LAG_MS)
+        m.reconcile()
+        assertEquals(80, m.allowanceNow()!!.percent)
+    }
+
+    /** The tally says it's used up, OpenRouter says there's room (a raised limit, say): OpenRouter is right. */
+    @Test
+    fun aUsedUpWeekIsCheckedWithOpenRouterOnceBeforeAnythingIsSaid() = runBlocking {
+        val m = manager(lag = 0)
+        m.applyGrant(freeGrant(0.1), activate = true)
+        seen(m, "FREE")
+        spent.value = 0.1
+        check = AllowanceCheck.Reading(0.4, System.currentTimeMillis() + 1_000)
+        assertFalse(m.allowanceUsedUp())
+        delay(200)
+        assertNull(m.usedUpPrompt.value)
+
+        // Used up for real: the dialog is due, once for this week.
+        spent.value = 5.0
+        check = AllowanceCheck.UsedUp
+        assertTrue(m.allowanceUsedUp())
+        val due = withTimeout(5_000) { m.usedUpPrompt.first { it != null } }!!
+        assertEquals(AiAccess.Free, due.access)
+        m.usedUpPromptShown()
+        withTimeout(5_000) { m.usedUpPrompt.first { it == null } }
+        assertTrue(m.allowanceUsedUp())
+        // Home's banner can be put away for the week.
+        assertFalse(m.usedUpDismissed.value)
+        m.dismissUsedUp()
+        withTimeout(5_000) { m.usedUpDismissed.first { it } }
+        assertFalse(m.pendingEnd.value)
     }
 
     @Test
-    fun theTrialEndsWhenItsAiIsSpentAndThePlansOpen() = runBlocking {
+    fun aForbiddenCallOnTheFreePlanIsUsedUpForTheWeek() = runBlocking {
+        var now = FreeWeek.start(System.currentTimeMillis()) + day
+        val m = manager(clock = { now })
+        m.applyGrant(freeGrant(), activate = true)
+        now += OpenRouterAllowance.LAG_MS
+        check = AllowanceCheck.UsedUp
+        assertEquals(AiBlock.AllowanceUsedUp(AiAccess.Free), m.onManagedError(keyLimit))
+        assertEquals(AiAccess.Free, m.current())
+        assertEquals(0, backend.frees)
+    }
+
+    /** After 90 days without use the key is gone: the next call gets another, and runs again with it. */
+    @Test
+    fun aRefusedFreeKeyIsReplacedAndTheCallCanRunAgain() = runBlocking {
         val m = manager()
-        backend.trial = AccessResult.Granted(trialGrant())
-        m.startTrial()
-        seen(m, "TRIAL")
-        spent.value = 0.25
-        m.afterManagedCall()
-        assertEquals(50, m.allowance.first { it?.percent == 50 }?.percent)
-        assertTrue(m.current() is AiAccess.Trial)
-        spent.value = 0.5
-        m.afterManagedCall()
-        assertEquals(AiAccess.Ended(EndReason.TRIAL_USED_UP), m.current())
-        assertEquals(EndReason.TRIAL_USED_UP, withTimeout(5_000) { m.pendingEnd.first { it != null } })
-        assertTrue(backgroundEnds.isEmpty())
+        m.applyGrant(freeGrant(), activate = true)
+        backend.free = AccessResult.Granted(freeGrant(key = "sk-free-2"))
+        assertNull(m.onManagedError(refused, "sk-free"))
+        assertEquals("sk-free-2", m.managedKey())
+        assertEquals(AiAccess.Free, m.current())
+        assertFalse(m.freeKeyPending())
+        // Calls that were still running with the old key find the new one there: nothing more is asked.
+        repeat(3) { assertNull(m.onManagedError(refused, "sk-free")) }
+        assertNull(m.onManagedError(keyLimit, "sk-free"))
+        assertEquals(1, backend.frees)
+        assertEquals(0, m.allowanceNow()!!.percent)
+    }
+
+    @Test
+    fun aRefusedKeyThatCantBeReplacedNowIsAskedForAgainLater() = runBlocking {
+        var now = System.currentTimeMillis()
+        val m = manager(clock = { now })
+        m.applyGrant(freeGrant(), activate = true)
+        backend.free = failed(AccessErrorCode.NETWORK)
+        repeat(3) { assertNull(m.onManagedError(refused)) }
+        // A burst asks once. Meanwhile it's a service problem: translation isn't off.
+        assertEquals(1, backend.frees)
+        assertEquals(AiAccess.Free, m.current())
+        assertTrue(m.freeKeyPending())
+        assertEquals(AiAccess.Free, m.ready())
+        assertEquals(1, backend.frees)
+        now += 5 * 60_000
+        backend.free = AccessResult.Granted(freeGrant(key = "sk-free-2"))
+        assertEquals(AiAccess.Free, m.ready())
+        assertEquals("sk-free-2", m.managedKey())
+        assertEquals(2, backend.frees)
+    }
+
+    /** The first run after the update from a free week: its key is swapped for the free plan's, without a word. */
+    @Test
+    fun afterTheUpdateAFreeWeeksKeyIsSwappedQuietly() = runBlocking {
+        vault.put(AccessManager.MANAGED_KEY, "sk-old-week")
+        val m = manager()
+        m.debugEdit { StoredAccess(entitlement = Entitlement.Free(keyPending = true), lastKind = "ENDED", freeNews = true) }
+        withTimeout(5_000) { m.access.first { it == AiAccess.Free } }
+        assertTrue(m.freeNewsDue())
+        // Nothing about the old key's limit counts, and a call refused through it makes the swap.
+        assertNull(m.allowanceNow())
+        assertFalse(m.allowanceUsedUp())
+        backend.free = AccessResult.Granted(freeGrant().copy(restored = true))
+        assertNull(m.onManagedError(keyLimit, "sk-old-week"))
+        assertEquals("sk-free", m.managedKey())
+        assertFalse(m.freeKeyPending())
+        assertFalse(m.pendingEnd.value)
+        m.freeNewsDone()
+        assertFalse(m.freeNewsDue())
+    }
+
+    @Test
+    fun aPastFreeWeekOnADeviceWithoutTheFreePlanTurnsTranslationOff() = runBlocking {
+        val m = manager()
+        m.debugEdit { StoredAccess(entitlement = Entitlement.Free(keyPending = true)) }
+        backend.free = failed(AccessErrorCode.DEVICE_NOT_SUPPORTED)
+        assertEquals(AiAccess.None, m.ready())
+        assertFalse(m.freeKeyPending())
+        // Off for good, until the user asks.
+        m.reconcile()
+        assertEquals(1, backend.frees)
+    }
+
+    /** Someone who said "Not now" isn't signed up behind their back: their messages would go to the AI provider. */
+    @Test
+    fun translationThatWasNeverTurnedOnIsntTurnedOnByItself() = runBlocking {
+        val m = manager()
+        backend.free = AccessResult.Granted(freeGrant())
+        m.ensureFree()
+        m.reconcile()
+        assertEquals(AiAccess.None, m.ready())
+        m.useOwnKey()
+        m.ensureFree()
+        assertEquals(0, backend.frees)
+    }
+
+    @Test
+    fun aSubscriptionBoughtWhileTheFreeKeyWasOnItsWayStays() = runBlocking {
+        val m = manager()
+        m.debugEdit { StoredAccess(entitlement = Entitlement.Free(keyPending = true)) }
+        backend.free = AccessResult.Granted(freeGrant())
+        backend.beforeFree = { m.applyGrant(subGrant(), activate = true) }
+        m.ensureFree()
+        assertEquals(Tier.STANDARD, (m.current() as AiAccess.Subscribed).tier)
+        assertEquals("sk-sub", m.managedKey())
+    }
+
+    // ---- a subscription's end -------------------------------------------------------------------
+
+    /** The subscription is over: the free plan takes over without a word, whether the app is open or not. */
+    @Test
+    fun afterASubscriptionTheFreePlanTakesOverQuietly() = runBlocking {
+        val m = manager()
+        m.applyGrant(subGrant(), activate = true)
+        seen(m, "SUBSCRIBED")
+        foreground = false
+        backend.refresh = AccessResult.Ended
+        backend.free = AccessResult.Granted(freeGrant())
+        assertEquals(RefreshResult.Answered(renewed = false), m.refresh(force = true))
+        withTimeout(5_000) { while (m.managedKey() != "sk-free") delay(10) }
+        assertEquals(AiAccess.Free, m.current())
+        delay(200)
+        assertFalse(m.freeKeyPending())
+        assertFalse(m.pendingEnd.value)
+        assertEquals(0, backgroundEnds)
+        assertEquals(1, backend.frees)
+    }
+
+    /** Renewal off and past its end: the Worker says first, since it may have been resubscribed in Play. */
+    @Test
+    fun aPaidPeriodThatIsOverAsksTheWorkerBeforeTheFreePlanTakesOver() = runBlocking {
+        fun over(autoRenewing: Boolean, ends: Long) = subGrant().copy(entitlement = Entitlement.Subscription(Tier.STANDARD, ends, autoRenewing))
+        val now = System.currentTimeMillis()
+        backend.free = AccessResult.Granted(freeGrant())
+        val back = manager()
+        back.applyGrant(over(false, now - 1_000), activate = true)
+        assertEquals(AiAccess.Free, back.current())
+        backend.refresh = AccessResult.Granted(over(true, now + 30 * day).copy(key = null))
+        assertTrue(back.ready() is AiAccess.Subscribed)
+        assertEquals(0, backend.frees)
+        assertEquals("sk-sub", back.managedKey())
+
+        val gone = manager()
+        gone.applyGrant(over(false, now - 1_000), activate = true)
+        backend.refresh = AccessResult.Ended
+        assertEquals(AiAccess.Free, gone.ready())
+        withTimeout(5_000) { while (gone.managedKey() != "sk-free") delay(10) }
+        delay(100)
+        assertEquals(1, backend.frees)
+        assertFalse(gone.freeKeyPending())
+    }
+
+    @Test
+    fun aSubscriptionThatEndsWithNoFreePlanToGoOnWithOpensThePlans() = runBlocking {
+        val m = manager()
+        m.applyGrant(subGrant(), activate = true)
+        seen(m, "SUBSCRIBED")
+        backend.free = failed(AccessErrorCode.DEVICE_NOT_SUPPORTED)
+        m.markEnded()
+        withTimeout(5_000) { m.pendingEnd.first { it } }
+        assertEquals(AiAccess.Ended, m.current())
+        assertEquals(0, backgroundEnds)
         m.acknowledgeEnd()
-        assertNull(m.pendingEnd.value)
+        assertFalse(m.pendingEnd.value)
     }
 
     @Test
@@ -160,9 +400,10 @@ class AccessManagerTest {
         m.applyGrant(subGrant(), activate = true)
         seen(m, "SUBSCRIBED")
         foreground = false
-        m.markEnded(EndReason.SUBSCRIPTION_ENDED)
-        withTimeout(5_000) { while (backgroundEnds.isEmpty()) delay(20) }
-        assertEquals(listOf(EndReason.SUBSCRIPTION_ENDED), backgroundEnds)
+        backend.free = failed(AccessErrorCode.DEVICE_NOT_SUPPORTED)
+        m.markEnded()
+        withTimeout(5_000) { while (backgroundEnds == 0) delay(20) }
+        assertEquals(1, backgroundEnds)
     }
 
     @Test
@@ -182,15 +423,6 @@ class AccessManagerTest {
         assertEquals(AiBlock.AllowanceUsedUp(sub), block)
         assertTrue(m.allowanceNow()!!.usedUp)
         assertEquals(sub, m.current())
-    }
-
-    @Test
-    fun anExpiredTrialKeyEndsTheTrial() = runBlocking {
-        val m = manager()
-        m.applyGrant(trialGrant(), activate = true)
-        val block = m.onManagedError(AiException("OpenRouter: API key expired.", AiException.Kind.AUTH, httpStatus = 401))
-        assertEquals(AiBlock.Ended(EndReason.TRIAL_EXPIRED), block)
-        assertEquals(AiAccess.Ended(EndReason.TRIAL_EXPIRED), m.current())
     }
 
     /** A Standard subscription renewing at [ends], with [remaining] of its $4.50 left; [key] null when the key is kept. */
@@ -347,7 +579,7 @@ class AccessManagerTest {
         assertEquals(RefreshResult.Failed(AccessError(AccessErrorCode.NETWORK)), m.refresh(force = true))
     }
 
-    /** The dialog for a run-out month: once per allowance period, remembered across restarts, never for a free week. */
+    /** The dialog for a run-out month: once per allowance period, remembered across restarts. */
     @Test
     fun theUsedUpDialogShowsOncePerPeriodAcrossRestarts() = runBlocking {
         val file = java.io.File(tmp.root, "prompt.preferences_pb")
@@ -377,15 +609,7 @@ class AccessManagerTest {
         backend.refresh = AccessResult.Granted(sub(0.2, ends = periodEnd + 30 * day, key = null))
         again.applyGrant(sub(0.2, ends = periodEnd + 30 * day, key = null), activate = false)
         again.afterManagedCall()
-        withTimeout(5_000) { again.usedUpPrompt.first { it != null } }
-
-        // A free week that runs out ends instead (the plans open); no month-used dialog.
-        val trial = manager()
-        trial.applyGrant(trialGrant(0.0), activate = true)
-        trial.afterManagedCall()
-        assertEquals(AiAccess.Ended(EndReason.TRIAL_USED_UP), trial.current())
-        delay(200)
-        assertNull(trial.usedUpPrompt.value)
+        assertNotNull(withTimeout(5_000) { again.usedUpPrompt.first { it != null } })
     }
 
     @Test
@@ -395,7 +619,7 @@ class AccessManagerTest {
         m.useOwnKey()
         m.applyGrant(subGrant(Tier.PLUS), activate = false)
         assertEquals(AiAccess.Byok, m.current())
-        assertTrue(m.useManaged())
+        assertNull(m.useManaged())
         assertEquals(Tier.PLUS, (m.current() as AiAccess.Subscribed).tier)
     }
 
@@ -403,9 +627,9 @@ class AccessManagerTest {
     fun aLapsedSubscriptionFoundOnRefreshEnds() = runBlocking {
         val m = manager()
         m.applyGrant(subGrant(), activate = true)
-        backend.refresh = AccessResult.Ended(EndReason.SUBSCRIPTION_ENDED)
+        backend.refresh = AccessResult.Ended
         assertEquals(RefreshResult.Answered(renewed = false), m.refresh(force = true))
-        assertEquals(AiAccess.Ended(EndReason.SUBSCRIPTION_ENDED), m.current())
+        assertFreeAfterSubscription(m)
     }
 
     @Test
@@ -476,11 +700,11 @@ class AccessManagerTest {
     fun theTranslationOffStripIsOnlyForNoAi() = runBlocking {
         val m = manager()
         assertTrue(withTimeout(5_000) { m.offStripShown.first { it } })
-        backend.trial = AccessResult.Granted(trialGrant())
-        assertNull(m.startTrial())
+        backend.free = AccessResult.Granted(freeGrant())
+        assertNull(m.turnOnFree())
         withTimeout(5_000) { m.offStripShown.first { !it } }
         // Ended and BYOK users don't get it either: they've set AI up, and their chats say what to do instead.
-        m.markEnded(EndReason.TRIAL_USED_UP)
+        m.debugEdit { StoredAccess(ended = true) }
         delay(200)
         assertFalse(m.offStripShown.value)
         m.useOwnKey()
@@ -491,7 +715,7 @@ class AccessManagerTest {
     @Test
     fun aDismissalLastsOnlyUntilTheAllowanceRunsOut() = runBlocking {
         val m = manager()
-        m.applyGrant(trialGrant(), activate = true)
+        m.applyGrant(subGrant(remaining = 0.5).copy(allowanceUsd = 0.5), activate = true)
         spent.value = 0.42
         withTimeout(5_000) { m.allowance.first { it?.nearlyUsedUp == true } }
         m.dismissWarning()
@@ -531,7 +755,7 @@ class AccessManagerTest {
     /**
      * The beta6 device test: the subscription expired and the Worker turned its key off. Coming back, OpenRouter
      * refuses the key; Play's cache still listed the subscription, which made the app say "in use on another device"
-     * without asking anyone. Now the Worker is asked, says it expired, and it's ended, with the plans to follow.
+     * without asking anyone. Now the Worker is asked, says it expired, and the free plan takes over.
      */
     @Test
     fun aLapsedSubscriptionShowsEndedNeverInUseElsewhere() = runBlocking {
@@ -539,11 +763,10 @@ class AccessManagerTest {
         m.applyGrant(subGrant(), activate = true)
         seen(m, "SUBSCRIBED")
         check = AllowanceCheck.KeyRejected
-        backend.refresh = AccessResult.Ended(EndReason.SUBSCRIPTION_ENDED)
+        backend.refresh = AccessResult.Ended
         m.reconcile()
         assertEquals(1, backend.refreshes)
-        assertEquals(AiAccess.Ended(EndReason.SUBSCRIPTION_ENDED), m.current())
-        assertEquals(EndReason.SUBSCRIPTION_ENDED, withTimeout(5_000) { m.pendingEnd.first { it != null } })
+        assertFreeAfterSubscription(m)
         assertEquals(0, inUseElsewhereNotices)
     }
 
@@ -563,9 +786,9 @@ class AccessManagerTest {
         assertEquals(1, inUseElsewhereNotices)
 
         // The other device's subscription has since expired: ended, no longer "in use elsewhere".
-        backend.refresh = AccessResult.Ended(EndReason.SUBSCRIPTION_ENDED)
+        backend.refresh = AccessResult.Ended
         assertEquals(RefreshResult.Answered(renewed = false), m.refresh(force = true))
-        assertEquals(AiAccess.Ended(EndReason.SUBSCRIPTION_ENDED), m.current())
+        assertFreeAfterSubscription(m)
 
         // Or it came back to this device's key: a 200 for `"rotate": false` means the key is this device's.
         val other = manager()
@@ -579,13 +802,16 @@ class AccessManagerTest {
     }
 
     @Test
-    fun aRefusedKeyAsksTheWorkerWhichSaysItEnded() = runBlocking {
+    fun aRefusedKeyAsksTheWorkerWhichSaysItEndedAndTheCallRunsAgainForFree() = runBlocking {
         val m = manager()
         m.applyGrant(subGrant(), activate = true)
-        backend.refresh = AccessResult.Ended(EndReason.SUBSCRIPTION_ENDED)
-        assertEquals(AiBlock.Ended(EndReason.SUBSCRIPTION_ENDED), m.onManagedError(refused))
+        backend.refresh = AccessResult.Ended
+        backend.free = AccessResult.Granted(freeGrant())
+        assertNull(m.onManagedError(refused))
         assertEquals(1, backend.refreshes)
-        assertEquals(AiAccess.Ended(EndReason.SUBSCRIPTION_ENDED), m.current())
+        // The caller runs the call again with the key there is now.
+        assertEquals("sk-free", m.managedKey())
+        assertFreeAfterSubscription(m)
     }
 
     @Test
@@ -659,9 +885,10 @@ class AccessManagerTest {
         assertEquals("sk-sub", m.managedKey())
         assertEquals("tok", m.purchaseToken())
 
-        // But once OpenRouter refuses the key too, nothing gives AI any more: ended.
-        assertEquals(AiBlock.Ended(EndReason.SUBSCRIPTION_ENDED), m.onManagedError(refused))
-        assertEquals(AiAccess.Ended(EndReason.SUBSCRIPTION_ENDED), m.current())
+        // But once OpenRouter refuses the key too, the subscription gives no AI any more. Without the free plan, it's ended.
+        backend.free = failed(AccessErrorCode.DEVICE_NOT_SUPPORTED)
+        assertEquals(AiBlock.Ended, m.onManagedError(refused))
+        assertEquals(AiAccess.Ended, m.current())
     }
 
     // ---- the period's end, while the app is open (beta6: Home said "subscribed" for 10+ minutes after it lapsed) --
@@ -684,13 +911,12 @@ class AccessManagerTest {
         val ends = System.currentTimeMillis() + 200
         m.applyGrant(sub(4.5, ends = ends), activate = true)
         seen(m, "SUBSCRIBED")
-        backend.refresh = AccessResult.Ended(EndReason.SUBSCRIPTION_ENDED)
+        backend.refresh = AccessResult.Ended
         watching(m) {
             refreshesReach(1)
             // Not before the end plus the grace.
             assertTrue(System.currentTimeMillis() >= ends + 150)
-            withTimeout(5_000) { m.access.first { it is AiAccess.Ended } }
-            assertEquals(EndReason.SUBSCRIPTION_ENDED, withTimeout(5_000) { m.pendingEnd.first { it != null } })
+            withTimeout(5_000) { m.access.first { it == AiAccess.Free } }
             delay(600)
             // Ended: nothing more to ask.
             assertEquals(1, backend.refreshes)
@@ -806,28 +1032,42 @@ class AccessManagerTest {
     }
 
     @Test
-    fun reconcilingNoticesAUsedUpOrRefusedTrialKey() = runBlocking {
+    fun reconcilingNoticesAUsedUpOrRefusedFreeKey() = runBlocking {
         val m = manager(lag = 0)
-        m.applyGrant(trialGrant(), activate = true)
+        m.applyGrant(freeGrant(), activate = true)
         check = AllowanceCheck.Reading(0.2, System.currentTimeMillis())
         m.reconcile()
         assertEquals(60, m.allowanceNow()!!.percent)
         check = AllowanceCheck.UsedUp
         m.reconcile()
-        assertEquals(AiAccess.Ended(EndReason.TRIAL_USED_UP), m.current())
+        assertTrue(m.allowanceNow()!!.usedUp)
+        assertEquals(AiAccess.Free, m.current())
 
         val other = manager()
-        other.applyGrant(trialGrant(), activate = true)
+        other.applyGrant(freeGrant(), activate = true)
         check = AllowanceCheck.KeyRejected
+        backend.free = AccessResult.Granted(freeGrant(key = "sk-free-2"))
         other.reconcile()
-        assertEquals(AiAccess.Ended(EndReason.TRIAL_EXPIRED), other.current())
+        assertEquals("sk-free-2", other.managedKey())
+        assertEquals(AiAccess.Free, other.current())
     }
 
+    /** An app nobody opens, and with nothing to translate, doesn't get a new key every 90 days. */
     @Test
-    fun aTrialKeyRefusedWithAnyWordingEndsTheTrial() = runBlocking {
+    fun theDailyCheckInTheBackgroundDoesntReplaceAFreeKeyThatsGone() = runBlocking {
         val m = manager()
-        m.applyGrant(trialGrant(), activate = true)
-        assertEquals(AiBlock.Ended(EndReason.TRIAL_EXPIRED), m.onManagedError(refused))
+        m.applyGrant(freeGrant(), activate = true)
+        backend.free = AccessResult.Granted(freeGrant(key = "sk-free-2"))
+        check = AllowanceCheck.KeyRejected
+        foreground = false
+        repeat(3) { m.reconcile() }
+        assertEquals(0, backend.frees)
+        assertEquals(AiAccess.Free, m.current())
+        assertTrue(m.freeKeyPending())
+        // A message to translate, or opening the app, does.
+        assertEquals(AiAccess.Free, m.ready())
+        assertEquals("sk-free-2", m.managedKey())
+        assertEquals(1, backend.frees)
     }
 
     private class MapVault : KeyVault {
@@ -840,14 +1080,21 @@ class AccessManagerTest {
     }
 
     private class ScriptedBackend : AccessBackend {
-        var trial: AccessResult = AccessResult.Failed(AccessError(AccessErrorCode.SERVICE))
-        var throwOnTrial = false
+        @Volatile var free: AccessResult = AccessResult.Failed(AccessError(AccessErrorCode.SERVICE))
+        @Volatile var frees = 0
+        var throwOnFree = false
+        var beforeFree: suspend () -> Unit = {}
         @Volatile var refresh: AccessResult = AccessResult.Failed(AccessError(AccessErrorCode.SERVICE))
         @Volatile var refreshes = 0
         var refreshedWith: String? = null
         var restore: AccessResult = AccessResult.Failed(AccessError(AccessErrorCode.NO_PURCHASE))
         var restoredWith: String? = null
-        override suspend fun startTrial(): AccessResult = if (throwOnTrial) throw java.io.IOException("offline") else trial
+        override suspend fun freePlan(): AccessResult {
+            frees++
+            if (throwOnFree) throw java.io.IOException("offline")
+            beforeFree()
+            return free
+        }
         override suspend fun activatePurchase(purchase: PlayPurchase, currentKeyHash: String?) = AccessResult.Failed(AccessError(AccessErrorCode.SERVICE))
         override suspend fun restore(currentKeyHash: String?): AccessResult {
             restoredWith = currentKeyHash

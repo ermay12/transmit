@@ -7,10 +7,19 @@ import org.junit.Test
 /** Product decisions about wording, checked across every string resource. */
 class CopyTest {
     @Test
-    fun theTrialIsAlwaysTheFreeWeek() {
-        val trial = TestStrings.all.filterValues { it.contains("trial", ignoreCase = true) }
-        assertEquals(emptyMap<String, String>(), trial)
-        assertEquals("Your free week has ended", TestStrings.all["ended_free_week"])
+    fun theFreeWeekIsGoneAndOnlyTheNewsMentionsATrial() {
+        assertEquals(emptyMap<String, String>(), TestStrings.all.filterValues { it.contains("free week", ignoreCase = true) })
+        assertEquals(setOf("notify_free_body"), TestStrings.all.filterValues { it.contains("trial", ignoreCase = true) }.keys)
+        // The owner's wording (2026-12-16).
+        assertEquals("Transmit is now free for everyone", TestStrings.all["notify_free_title"])
+        assertEquals("No subscription or trial needed anymore", TestStrings.all["notify_free_body"])
+    }
+
+    /** The app never says it's free, which only makes people think of cost (owner, 2026-12-16), except in the news. */
+    @Test
+    fun onlyTheNewsSaysFree() {
+        val free = TestStrings.all.filterValues { Regex("\\bfree\\b", RegexOption.IGNORE_CASE).containsMatchIn(it) }.keys
+        assertEquals(setOf("notify_free_title"), free)
     }
 
     /**

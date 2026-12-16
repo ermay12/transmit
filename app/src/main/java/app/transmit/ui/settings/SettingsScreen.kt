@@ -1,6 +1,5 @@
 package app.transmit.ui.settings
 
-import androidx.compose.ui.res.pluralStringResource
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -27,17 +26,16 @@ import app.transmit.access.AiAccess
 import app.transmit.ui.DoubleAlertsSheet
 import app.transmit.ui.GoogleMessagesAlerts
 import app.transmit.ui.rememberOpenGoogleMessagesAlerts
-import app.transmit.ui.access.AccessText
-import app.transmit.ui.access.AllowanceBar
 import app.transmit.ui.access.GetOnPlay
 import app.transmit.ui.access.PRIVACY_POLICY_URL
 import app.transmit.ui.access.PrivacyNote
 import app.transmit.ui.access.ownKeyAiDisclosure
 import app.transmit.ui.theme.LocalTransmitColors
-import app.transmit.ui.access.TrialFailure
-import app.transmit.ui.access.TrialUi
+import app.transmit.ui.access.TurnOnFailure
+import app.transmit.ui.access.TurnOnUi
 import app.transmit.ui.access.nameRes
 import app.transmit.ui.access.subscriptionDetail
+import app.transmit.UiText
 import app.transmit.string
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
@@ -196,8 +194,8 @@ fun SettingsScreen(
         val s = settings ?: return@Scaffold
         val a = access ?: return@Scaffold
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(scroll).padding(bottom = 32.dp)) {
-            // A subscriber's Settings start with Languages; their plan is in the Subscription section.
-            if (a !is AiAccess.Subscribed) PlanCard(
+            // With Transmit's own translation on, Settings start with Languages; the plans are in the Subscription section.
+            if (!a.isManaged) PlanCard(
                 vm, a,
                 onPlans = onPlans,
                 onOwnKey = { ownKeyDialog = true },
@@ -296,6 +294,9 @@ fun SettingsScreen(
             if (a is AiAccess.Subscribed) {
                 Section(stringResource(R.string.settings_subscription))
                 SubscriptionRow(vm, a, onPlans)
+            } else if (a == AiAccess.Free && vm.canBuy) {
+                Section(stringResource(R.string.settings_subscription))
+                FreePlansRow(vm, onPlans)
             }
 
             Spacer(Modifier.height(12.dp))
@@ -313,7 +314,7 @@ fun SettingsScreen(
                     if (a is AiAccess.Byok) {
                         OwnKeySettings(vm, s, spent, onKey = { keyDialog = true }, onModels = onModels, onUsage = onUsage)
                         Row0(Icons.Default.AutoAwesome, stringResource(R.string.settings_switch_to_managed), stringResource(R.string.settings_switch_to_managed_summary)) {
-                            vm.switchToManaged(onNoPlan = onPlans)
+                            vm.switchToManaged(onCant = onPlans, onMessage = ::show)
                         }
                     } else {
                         Row0(Icons.Default.Key, stringResource(R.string.access_own_key), stringResource(R.string.settings_own_key_summary)) { ownKeyDialog = true }
@@ -429,7 +430,7 @@ private fun OwnKeySettings(
 }
 
 /**
- * The top of Settings, except for subscribers: what AI the user has, how much is used, and what they can do about it.
+ * The top of Settings when translation is off or runs on the user's own key: which it is, and what they can do about it.
  */
 @Composable
 private fun PlanCard(
@@ -441,8 +442,7 @@ private fun PlanCard(
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val allowance by vm.allowance.collectAsStateWithLifecycle()
-    val trial by vm.trial.state.collectAsStateWithLifecycle()
+    val turnOn by vm.turnOn.state.collectAsStateWithLifecycle()
     val restoring by vm.restoring.collectAsStateWithLifecycle()
     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = modifier.fillMaxWidth()) {
         // Less padding at the bottom, where the Restore button's own touch padding already sits.
@@ -450,36 +450,24 @@ private fun PlanCard(
             when (access) {
                 AiAccess.None -> {
                     PlanTitle(stringResource(R.string.translation_off), stringResource(R.string.plans_benefits))
-                    val failed = trial as? TrialUi.Failed
+                    val failed = turnOn as? TurnOnUi.Failed
                     if (!vm.canBuy) {
-                        // Not installed from Play: no free week or subscription here. The Play version, then the user's own key.
+                        // Not installed from Play: no free plan or subscription here. The Play version, then the user's own key.
                         GetOnPlay(subscribe = false, onOwnKey = onOwnKey)
                     } else if (failed != null) {
-                        TrialFailure(failed.error, onSubscribe = onPlans, onOwnKey = onOwnKey, onRetry = { vm.trial.start() })
+                        TurnOnFailure(failed.error, onSubscribe = onPlans, onOwnKey = onOwnKey, onRetry = { vm.turnOn.start() })
                     } else {
-                        Button(onClick = { vm.trial.start() }, enabled = trial != TrialUi.Starting, modifier = Modifier.fillMaxWidth()) {
-                            if (trial == TrialUi.Starting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                            else Text(stringResource(R.string.access_start_trial))
+                        Button(onClick = { vm.turnOn.start() }, enabled = turnOn != TurnOnUi.Starting, modifier = Modifier.fillMaxWidth()) {
+                            if (turnOn == TurnOnUi.Starting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                            else Text(stringResource(R.string.access_turn_on))
                         }
-                        Text(
-                            stringResource(R.string.access_trial_subtext), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp), textAlign = TextAlign.Center,
-                        )
                         TextButton(onClick = onOwnKey, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(stringResource(R.string.access_own_key)) }
                     }
                 }
-                is AiAccess.Trial -> {
-                    // The last day reads "1 day left", not "0 days left".
-                    val days = AccessText.daysLeft(access.endsAt).coerceAtLeast(1)
-                    PlanTitle(pluralStringResource(R.plurals.settings_plan_trial_days, days, days), null)
-                    AllowanceBar(allowance)
-                    Spacer(Modifier.height(16.dp))
-                    if (vm.canBuy) Button(onClick = onPlans, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_subscribe)) }
-                }
-                // Subscribers get the Subscription section near the bottom instead.
-                is AiAccess.Subscribed -> Unit
-                is AiAccess.Ended -> {
-                    PlanTitle(stringResource(AccessText.ended(access.reason)), stringResource(R.string.access_keep_going))
+                // These have the Subscription section near the bottom instead.
+                AiAccess.Free, is AiAccess.Subscribed -> Unit
+                AiAccess.Ended -> {
+                    PlanTitle(stringResource(R.string.ended_subscription), stringResource(R.string.access_keep_going))
                     if (vm.canBuy) {
                         Button(onClick = onPlans, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.plan_subscribe)) }
                         // Not only under Advanced: paying is never the only way on.
@@ -533,6 +521,18 @@ private fun SubscriptionRow(vm: SettingsViewModel, access: AiAccess.Subscribed, 
     }, onClick = onPlans)
 }
 
+/**
+ * The way to the plans on the free plan: one quiet row, with no word about allowances or prices until a week's
+ * translations have run out (owner, 2026-12-16).
+ */
+@Composable
+private fun FreePlansRow(vm: SettingsViewModel, onPlans: () -> Unit) {
+    val allowance by vm.allowance.collectAsStateWithLifecycle()
+    val again = allowance?.takeIf { it.usedUp }?.resetsAt
+    val detail = if (again != null) UiText.res(R.string.settings_week_used, UiText.Day(again)) else UiText.res(R.string.settings_plans_summary)
+    Row0(Icons.Default.AutoAwesome, stringResource(R.string.settings_plans), detail.string(), onClick = onPlans)
+}
+
 @Composable
 private fun PlanTitle(title: String, subtitle: String?) {
     Text(title, style = MaterialTheme.typography.titleLarge)
@@ -576,7 +576,7 @@ private fun Modifier.aboveKeyboard(onDismiss: () -> Unit, minHeight: Dp = 280.dp
 
 /**
  * Pick a provider and paste its key, or use the one already saved for it; then the app runs on the user's own key
- * (BYOK). The trial or subscription, if any, stays for a switch back.
+ * (BYOK). The free plan or subscription, if any, stays for a switch back.
  */
 @Composable
 fun OwnKeyDialog(vm: SettingsViewModel, onDismiss: () -> Unit, onDone: () -> Unit) {

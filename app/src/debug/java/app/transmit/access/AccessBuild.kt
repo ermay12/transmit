@@ -27,7 +27,7 @@ import app.transmit.ai.AiBlock
 import app.transmit.ai.ProviderType
 import app.transmit.app
 import app.transmit.ui.access.AiBlockDialog
-import app.transmit.ui.access.TrialUi
+import app.transmit.ui.access.TurnOnUi
 import app.transmit.data.KeyVault
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -38,9 +38,11 @@ import kotlinx.coroutines.launch
  * Debug builds: a fake backend that can be switched between modes and outcomes, from Settings (at the bottom) or adb:
  *
  *     adb shell am broadcast -n com.ermay12.transmit/app.transmit.access.DebugAccessReceiver \
- *         --es mode TRIAL --ei allowance 85 --es trial TRIALS_FULL
+ *         --es mode FREE --ei allowance 100 --es free NETWORK
  *
- * `mode` is a [FakeMode], `allowance` a percent used, `trial` the next [FakeTrialOutcome]. `--es mode PLUS_SWITCHING`
+ * `mode` is a [FakeMode], `allowance` a percent used, `free` what asking for the free plan's key
+ * answers from now on ([FakeFreeOutcome]): `--es mode ENDED_SUB` with `--es free DEVICE_NOT_SUPPORTED` is a subscription that
+ * ended with no free plan to go on with. `--es mode PLUS_SWITCHING`
  * is Plus with a switch to Transmit set for the renewal, and `--ez renew true` renews now (so a set switch takes
  * effect). `--es mode PLUS_CANCELED` (or `STANDARD_CANCELED`) is a plan with renewal turned off in Play; add
  * `--ei endsInSeconds 90` to have it end that soon (to watch it lapse with the app open). `--ez canceled false` (or
@@ -48,7 +50,7 @@ import kotlinx.coroutines.launch
  * its next refresh (opening Plans or Settings). `--ez renewOnPlay true` renews on that side only, likewise.
  * On the Plans screen, Switch to Transmit acts as Play would. `--ei playError 5` makes Play's next sheet
  * fail with that response code (5 is DEVELOPER_ERROR, which a refused replacement mode gets). `--ez fromPlay false`
- * makes the fake act like a copy not installed from Play (no free week or subscriptions). `--es backend WORKER`
+ * makes the fake act like a copy not installed from Play (no free plan or subscriptions). `--es backend WORKER`
  * (or `FAKE`) picks the backend for the next start: WORKER is the live Worker with real Play Integrity and Billing,
  * without the installed-from-Play check, so the Worker's own answers show (an emulator gets `integrity_failed`).
  */
@@ -56,7 +58,7 @@ object AccessBuild {
     private var fake: FakeAccessBackend? = null
 
     /**
-     * The fake's dummy key never reaches OpenRouter, which refuses it and so would end the trial: its AI calls and its
+     * The fake's dummy key never reaches OpenRouter, which refuses it: its AI calls and its
      * allowance checks are answered here ([FakeManagedAi]), with either backend, since a fake mode can be set over
      * the live Worker too.
      */
@@ -71,7 +73,7 @@ object AccessBuild {
             val allowance = AllowanceSource { key -> if (key == FakeAccessBackend.DUMMY_KEY) f.read(key) else openRouter.read(key) }
             return AccessServices(backend, allowance, store, integrity, FakeManagedAi::forKey)
         }
-        return AccessServices(f, f, FakeStorefront(f), object : TrialAttestation {
+        return AccessServices(f, f, FakeStorefront(f), object : DeviceAttestation {
             override suspend fun token(requestHash: String) = "debug-token"
         }, FakeManagedAi::forKey)
     }
@@ -84,13 +86,13 @@ object AccessBuild {
         val context = androidx.compose.ui.platform.LocalContext.current
         val f = remember { fake(context) }
         val scope = rememberCoroutineScope()
-        var outcome by remember { mutableStateOf(f.trialOutcome) }
+        var outcome by remember { mutableStateOf(f.freeOutcome) }
         var percent by remember { mutableIntStateOf(f.allowancePercent) }
         val current by access.access.collectAsState()
         var preview by remember { mutableStateOf<AiBlock?>(null) }
         preview?.let { block ->
             val close = { preview = null }
-            AiBlockDialog(block, TrialUi.Idle, onStartTrial = close, onPlans = close, onOwnKey = close, onAllowOnce = close, onUseHere = close, onDismiss = close)
+            AiBlockDialog(block, TurnOnUi.Idle, onTurnOn = close, onPlans = close, onOwnKey = close, onAllowOnce = close, onUseHere = close, onDismiss = close)
         }
         Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text("Debug · AI access", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
@@ -116,18 +118,18 @@ object AccessBuild {
                     FilterChip(selected = fromPlay == v, onClick = { fromPlay = v; f.fromPlay = v }, label = { Text(label) })
                 }
             }
-            Text("Next free-week start", style = MaterialTheme.typography.labelMedium)
+            Text("Asking for the free plan", style = MaterialTheme.typography.labelMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FakeTrialOutcome.entries.forEach { o ->
-                    FilterChip(selected = outcome == o, onClick = { outcome = o; f.trialOutcome = o }, label = { Text(o.label) })
+                FakeFreeOutcome.entries.forEach { o ->
+                    FilterChip(selected = outcome == o, onClick = { outcome = o; f.freeOutcome = o }, label = { Text(o.label) })
                 }
             }
             // The dialog a chat shows when AI is blocked in this mode, without needing a chat.
             val block = when (val a = current) {
                 is AiAccess.Subscribed -> if (a.inUseElsewhere) AiBlock.InUseElsewhere else AiBlock.AllowanceUsedUp(a)
-                is AiAccess.Trial -> AiBlock.AllowanceUsedUp(a)
+                AiAccess.Free -> AiBlock.AllowanceUsedUp(a)
                 AiAccess.None -> AiBlock.NotSetUp
-                is AiAccess.Ended -> AiBlock.Ended(a.reason)
+                AiAccess.Ended -> AiBlock.Ended
                 AiAccess.Byok, null -> null
             }
             if (block != null) FilterChip(selected = false, onClick = { preview = block }, label = { Text("Show blocked dialog") })
@@ -191,24 +193,21 @@ class FakeStorefront(private val fake: FakeAccessBackend) : Storefront {
 
 enum class FakeMode(val label: String) {
     NONE("None"),
-    TRIAL("Trial"),
+    FREE("Free plan"),
     STANDARD("Transmit"),
     PLUS("Plus"),
     PLUS_SWITCHING("Plus → Transmit"),
     STANDARD_CANCELED("Transmit, renewal off"),
     PLUS_CANCELED("Plus, renewal off"),
-    ENDED_TRIAL("Trial expired"),
-    ENDED_USED_UP("Trial used up"),
     ENDED_SUB("Sub ended"),
     BYOK("Own key"),
 }
 
-enum class FakeTrialOutcome(val label: String, val code: AccessErrorCode?) {
+enum class FakeFreeOutcome(val label: String, val code: AccessErrorCode?) {
     SUCCESS("Success", null),
-    TRIAL_ALREADY_USED("Already used", AccessErrorCode.TRIAL_ALREADY_USED),
     DEVICE_NOT_SUPPORTED("Device unsupported", AccessErrorCode.DEVICE_NOT_SUPPORTED),
     NOT_FROM_PLAY("Not from Play", AccessErrorCode.NOT_FROM_PLAY),
-    TRIALS_FULL("Trials full", AccessErrorCode.TRIALS_FULL),
+    RATE_LIMITED("Rate limited", AccessErrorCode.RATE_LIMITED),
     NETWORK("No network", AccessErrorCode.NETWORK),
     SERVICE("Service problem", AccessErrorCode.SERVICE),
 }
@@ -220,15 +219,15 @@ enum class FakeTrialOutcome(val label: String, val code: AccessErrorCode?) {
 class FakeAccessBackend(context: Context, private val vault: KeyVault) : AccessBackend, AllowanceSource {
     private val prefs = context.getSharedPreferences("debug_access", Context.MODE_PRIVATE)
 
-    var trialOutcome: FakeTrialOutcome
-        get() = prefs.getString("trial", null)?.let { v -> FakeTrialOutcome.entries.firstOrNull { it.name == v } } ?: FakeTrialOutcome.SUCCESS
-        set(v) = prefs.edit().putString("trial", v.name).apply()
+    var freeOutcome: FakeFreeOutcome
+        get() = prefs.getString("free", null)?.let { v -> FakeFreeOutcome.entries.firstOrNull { it.name == v } } ?: FakeFreeOutcome.SUCCESS
+        set(v) = prefs.edit().putString("free", v.name).apply()
 
     var allowancePercent: Int
         get() = prefs.getInt("allowance", 10)
         set(v) = prefs.edit().putInt("allowance", v).apply()
 
-    /** False to act like a copy not installed from Play: no free week, subscriptions or restore. */
+    /** False to act like a copy not installed from Play: no free plan, subscriptions or restore. */
     var fromPlay: Boolean
         get() = prefs.getBoolean("from_play", true)
         set(v) = prefs.edit().putBoolean("from_play", v).apply()
@@ -272,10 +271,7 @@ class FakeAccessBackend(context: Context, private val vault: KeyVault) : AccessB
 
     private fun remaining(allowance: Double) = allowance * (1 - allowancePercent / 100.0)
 
-    fun trialGrant(daysLeft: Double = ManagedAi.TRIAL_DAYS.toDouble()): Grant = Grant(
-        Entitlement.Trial(System.currentTimeMillis() + (daysLeft * DAY).toLong()),
-        key(), "debug-trial", TRIAL_USD, remaining(TRIAL_USD),
-    )
+    private fun freeGrant() = Grant(Entitlement.Free(), key(), "debug-free", FREE_USD, remaining(FREE_USD))
 
     /** [renewed]: like the Worker's `allowanceRenewed`, this call credited a new order (a purchase, a renewal). */
     fun subscriptionGrant(tier: Tier, newKey: Boolean = true, renewed: Boolean = false): Grant {
@@ -290,12 +286,11 @@ class FakeAccessBackend(context: Context, private val vault: KeyVault) : AccessB
         )
     }
 
-    override suspend fun startTrial(): AccessResult {
+    override suspend fun freePlan(): AccessResult {
         delay(700)
-        if (!fromPlay) return AccessResult.Failed(AccessError(AccessErrorCode.NOT_FROM_PLAY))
-        val outcome = trialOutcome
-        outcome.code?.let { return AccessResult.Failed(AccessError(it, retryAfterMs = if (it == AccessErrorCode.TRIALS_FULL) 6 * HOUR else null)) }
-        return AccessResult.Granted(trialGrant())
+        val outcome = if (fromPlay) freeOutcome else FakeFreeOutcome.NOT_FROM_PLAY
+        Log.i("DebugAccess", "Free plan asked for: $outcome")
+        return outcome.code?.let { AccessResult.Failed(AccessError(it)) } ?: AccessResult.Granted(freeGrant())
     }
 
     override suspend fun activatePurchase(purchase: PlayPurchase, currentKeyHash: String?): AccessResult {
@@ -316,7 +311,7 @@ class FakeAccessBackend(context: Context, private val vault: KeyVault) : AccessB
         delay(400)
         // A plan with renewal off, past its end, has lapsed.
         if (canceled && periodEnd in 1..System.currentTimeMillis()) lapse()
-        val tier = purchased ?: return AccessResult.Ended(EndReason.SUBSCRIPTION_ENDED)
+        val tier = purchased ?: return AccessResult.Ended
         return AccessResult.Granted(subscriptionGrant(tier, newKey = false))
     }
 
@@ -332,7 +327,10 @@ class FakeAccessBackend(context: Context, private val vault: KeyVault) : AccessB
                 canceled = false
                 access.debugEdit { StoredAccess(lastKind = it.lastKind) }
             }
-            FakeMode.TRIAL -> access.applyGrant(trialGrant(daysLeft = 4.5), activate = true)
+            FakeMode.FREE -> {
+                lapse()
+                access.applyGrant(freeGrant(), activate = true)
+            }
             FakeMode.STANDARD, FakeMode.PLUS, FakeMode.PLUS_SWITCHING, FakeMode.STANDARD_CANCELED, FakeMode.PLUS_CANCELED -> {
                 val tier = if (mode == FakeMode.STANDARD || mode == FakeMode.STANDARD_CANCELED) Tier.STANDARD else Tier.PLUS
                 purchased = tier
@@ -340,20 +338,12 @@ class FakeAccessBackend(context: Context, private val vault: KeyVault) : AccessB
                 canceled = mode == FakeMode.STANDARD_CANCELED || mode == FakeMode.PLUS_CANCELED
                 access.applyGrant(subscriptionGrant(tier), activate = true)
             }
-            FakeMode.ENDED_TRIAL -> {
-                access.applyGrant(trialGrant(), activate = true)
-                access.debugEdit { it.copy(entitlement = Entitlement.Trial(System.currentTimeMillis() - HOUR)) }
-            }
-            FakeMode.ENDED_USED_UP -> {
-                access.applyGrant(trialGrant(), activate = true)
-                access.markEnded(EndReason.TRIAL_USED_UP)
-            }
             FakeMode.ENDED_SUB -> {
                 purchased = null
                 switching = false
                 canceled = false
                 access.applyGrant(subscriptionGrant(Tier.STANDARD), activate = true)
-                access.markEnded(EndReason.SUBSCRIPTION_ENDED)
+                access.markEnded()
             }
             FakeMode.BYOK -> access.useOwnKey()
         }
@@ -402,7 +392,7 @@ class FakeAccessBackend(context: Context, private val vault: KeyVault) : AccessB
     suspend fun setAllowance(access: AccessManager, percent: Int) {
         allowancePercent = percent
         access.setBaseline { b ->
-            val usd = b.allowanceUsd.takeIf { it > 0 } ?: TRIAL_USD
+            val usd = b.allowanceUsd.takeIf { it > 0 } ?: FREE_USD
             AllowanceBaseline(usd, usd * (1 - percent / 100.0), System.currentTimeMillis())
         }
         access.afterManagedCall()
@@ -411,9 +401,8 @@ class FakeAccessBackend(context: Context, private val vault: KeyVault) : AccessB
     companion object {
         /** The managed key without a saved OpenRouter key: OpenRouter would refuse it, so it never goes there. */
         const val DUMMY_KEY = "sk-or-v1-debug-fake"
-        private const val HOUR = 3_600_000L
-        private const val DAY = 24 * HOUR
-        private const val TRIAL_USD = 0.5
+        private const val DAY = 24 * 3_600_000L
+        private const val FREE_USD = 0.5
         private const val STANDARD_USD = 4.5
         private const val PLUS_USD = 9.0
     }
@@ -429,7 +418,7 @@ class DebugAccessReceiver : BroadcastReceiver() {
             try {
                 intent.getStringExtra("backend")?.let { v -> DebugBackend.entries.firstOrNull { it.name == v } }?.let { fake.backendChoice = it }
                 if (intent.hasExtra("fromPlay")) fake.fromPlay = intent.getBooleanExtra("fromPlay", true)
-                intent.getStringExtra("trial")?.let { v -> FakeTrialOutcome.entries.firstOrNull { it.name == v } }?.let { fake.trialOutcome = it }
+                intent.getStringExtra("free")?.let { v -> FakeFreeOutcome.entries.firstOrNull { it.name == v } }?.let { fake.freeOutcome = it }
                 // A mode starts a period of 18 days unless told otherwise.
                 if (intent.hasExtra("endsInSeconds") || intent.hasExtra("mode")) fake.endIn(intent.getIntExtra("endsInSeconds", 0))
                 intent.getStringExtra("mode")?.let { v -> FakeMode.entries.firstOrNull { it.name == v } }?.let { fake.apply(container.access, it) }

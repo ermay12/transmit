@@ -10,8 +10,8 @@ import app.transmit.ai.AiBlockedException
 import app.transmit.ai.AiMessages
 import app.transmit.access.AiAccess
 import app.transmit.access.forAccess
-import app.transmit.ui.access.TrialStarter
-import app.transmit.ui.access.TrialUi
+import app.transmit.ui.access.TurnOnTranslation
+import app.transmit.ui.access.TurnOnUi
 import app.transmit.ui.access.usedUpStrip
 import app.transmit.ai.CallCost
 import app.transmit.ai.ContextLine
@@ -336,16 +336,16 @@ class ChatViewModel(
     val demo get() = c.demo
     private fun offNow() = c.access.access.value?.let { !it.canUseAi } == true
     /**
-     * No AI set up, or the free week or subscription ended: translation mustn't look on. The composer is one plain
+     * No AI set up, or the subscription ended: translation mustn't look on. The composer is one plain
      * box, and translate actions open the sheet that turns it on.
      */
     val translationOff: StateFlow<Boolean> = access.map { it != null && !it.canUseAi }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, offNow())
-    /** The settings AI work runs with: in trial and subscription, the managed context count. */
+    /** The settings AI work runs with: on the free plan and subscriptions, the managed context count. */
     val settings = combine(c.settings.settings, c.access.access) { s, a -> s.forAccess(a) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
-    /** "Start your free week" from the translation-is-off prompt. */
-    val trial = TrialStarter(viewModelScope, c.access)
+    /** "Turn on" from the translation-is-off prompt. */
+    val turnOn = TurnOnTranslation(viewModelScope, c.access)
     /** The slim "Translation is off" strip, with no AI set up, until it's dismissed in any chat. */
     val offStrip = c.access.offStripShown
     /** Finds addresses, dates and codes in bubbles as they're drawn. */
@@ -517,11 +517,11 @@ class ChatViewModel(
         // A switch of how the practice language shows does what opening the chat does: with characters, the user's
         // own pinyin among the messages on screen is written in them.
         viewModelScope.launch { script.filterNotNull().drop(1).collect { autoTranslate() } }
-        // Translation turned off (the free week ended, say): the composer becomes one plain box.
+        // Translation turned off (the subscription ended, say): the composer becomes one plain box.
         viewModelScope.launch { translationOff.filter { it }.collect { compose.update { it.plain() } } }
         // With AI gone or back, the switch moves too.
         viewModelScope.launch { translationOff.collect { resetFlips() } }
-        // AI turned on while the chat is open (the free week started from the strip, or in Settings): translate now.
+        // AI turned on while the chat is open (from the strip, or in Settings): translate now.
         viewModelScope.launch {
             access.filterNotNull().map { it.canUseAi }.distinctUntilChanged().drop(1).filter { it }.collect { autoTranslate() }
         }
@@ -931,7 +931,7 @@ class ChatViewModel(
 
     fun useHere() = c.link.useHere()
 
-    /** Installed from Google Play, so the free week and subscriptions can be offered. */
+    /** Installed from Google Play, so the free plan and subscriptions can be offered. */
     val canBuy get() = c.purchases.available
 
     /** "Use it here" for a subscription another device has: takes its key back. */
@@ -944,9 +944,9 @@ class ChatViewModel(
      * it is. Blocked AI calls lead to the same sheet through [budgetPrompt].
      */
     fun offerTranslation(retry: () -> Unit = { autoTranslate() }) {
-        val block = when (val a = access.value) {
+        val block = when (access.value) {
             AiAccess.None -> AiBlock.NotSetUp
-            is AiAccess.Ended -> AiBlock.Ended(a.reason)
+            AiAccess.Ended -> AiBlock.Ended
             else -> return
         }
         budgetPrompt.value = BudgetPrompt(block, retry)
@@ -956,7 +956,7 @@ class ChatViewModel(
         c.scope.launch { c.access.dismissOffStrip() }
     }
 
-    /** "You've used this month's AI", due once per allowance period after a call ran it out (see [showUsedUpPrompt]). */
+    /** "You've used this month's AI" (or this week's translations), due once per allowance period after a call ran it out (see [showUsedUpPrompt]). */
     val usedUpPrompt = c.access.usedUpPrompt
 
     /** Shows the used-up dialog that's due, unless another is open; showing it records it for the period. */
@@ -965,8 +965,8 @@ class ChatViewModel(
     }
 
     /**
-     * The slim strip for automatic work that was blocked: a used-up month says what's next (Upgrade to Plus, or when it
-     * resets); anything else, why.
+     * The slim strip for automatic work that was blocked: a used-up month or week says what's next (Upgrade to Plus, or
+     * when it resets); anything else, why.
      */
     private fun blockedBanner(block: AiBlock): ChatBanner {
         val strip = (block as? AiBlock.AllowanceUsedUp)?.let { usedUpStrip(it.access, canBuy) }
@@ -974,11 +974,11 @@ class ChatViewModel(
         return ChatBanner(strip.text.resolve(c.context), upgrade = strip.upgrade, note = strip.resets?.resolve(c.context))
     }
 
-    /** "Start your free week" on the strip. If it can't start, the translation-is-off dialog says why and what else to do. */
-    fun startTrialFromStrip() {
-        trial.start()
+    /** "Turn on" on the strip. If it can't, the translation-is-off dialog says why and what else to do. */
+    fun turnOnFromStrip() {
+        turnOn.start()
         viewModelScope.launch {
-            if (trial.state.first { it !is TrialUi.Starting } !is TrialUi.Failed) return@launch
+            if (turnOn.state.first { it !is TurnOnUi.Starting } !is TurnOnUi.Failed) return@launch
             if (budgetPrompt.value == null) budgetPrompt.value = BudgetPrompt(AiBlock.NotSetUp) { autoTranslate() }
         }
     }
