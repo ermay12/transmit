@@ -232,8 +232,13 @@ object Analytics {
      */
     fun trialStarted() = log("trial_started")
 
-    /** The free plan didn't start. [reason]: the app's error code, such as "device_not_supported" or "not_from_play". */
-    fun trialFailed(reason: String) = log("trial_failed", "reason" to reason.lowercase())
+    /**
+     * The free plan didn't start. [reason]: the app's error code, such as "device_not_supported" or "not_from_play".
+     * [cause] (from 1.2.0), where known: what exactly failed, as a fixed word. "play_integrity_-18" is Play Integrity's
+     * error code on the phone; "upstream_error" or "http_502" came from the server.
+     */
+    fun trialFailed(reason: String, cause: String? = null) =
+        log("trial_failed", *listOfNotNull("reason" to reason.lowercase(), cause?.let { "cause" to it }).toTypedArray())
 
     private fun log(event: String, vararg params: Pair<String, String>) {
         sink?.event(event, params.toMap())

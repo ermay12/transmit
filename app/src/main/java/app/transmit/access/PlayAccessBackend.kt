@@ -26,7 +26,8 @@ class PlayAccessBackend(
 
     override suspend fun freePlan(): AccessResult = freeLock.withLock {
         if (checkInstall && !store.available) return fail(AccessErrorCode.NOT_FROM_PLAY, "Not installed from Play")
-        val id = androidId()?.takeIf { it.isNotBlank() } ?: return fail(AccessErrorCode.SERVICE, "No ANDROID_ID")
+        val id = androidId()?.takeIf { it.isNotBlank() } 
+            ?: return AccessResult.Failed(AccessError(AccessErrorCode.SERVICE, detail = "No ANDROID_ID", cause = "no_android_id"))
         val hash = DeviceAttestation.requestHash(id)
         var staleRetries = 1
         var busyRetries = BUSY_RETRIES

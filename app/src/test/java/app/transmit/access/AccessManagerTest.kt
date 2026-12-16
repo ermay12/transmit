@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.transmit.ai.AiBlock
 import app.transmit.ai.AiException
 import app.transmit.ai.ProviderType
+import app.transmit.analytics.Analytics
 import app.transmit.data.KeyVault
 import app.transmit.ui.access.usedUpStrip
 import kotlinx.coroutines.CoroutineScope
@@ -151,6 +152,36 @@ class AccessManagerTest {
         }
         backend.throwOnFree = true
         assertEquals(AccessErrorCode.SERVICE, m.turnOnFree()?.code)
+    }
+
+    /** Many causes share "service", so the report says which; it never carries an exception's own text. */
+    @Test
+    fun whyItCouldntBeTurnedOnIsReported() = runBlocking {
+        val events = mutableListOf<Map<String, String>>()
+        Analytics.sink = object : Analytics.Sink {
+            override fun event(name: String, params: Map<String, String>) {
+                if (name == "trial_failed") events += params
+            }
+
+            override fun property(name: String, value: String?) = Unit
+        }
+        try {
+            val m = manager()
+            backend.free = AccessResult.Failed(PlayIntegrity.errorFor(-18))
+            m.turnOnFree()
+            backend.free = AccessErrorCode.resultFor("upstream_error")
+            m.turnOnFree()
+            backend.free = WorkerReply.Error(502, null).toResult { null }
+            m.turnOnFree()
+            backend.throwOnFree = true
+            m.turnOnFree()
+        } finally {
+            Analytics.sink = null
+        }
+        assertEquals(
+            listOf("play_integrity_-18", "upstream_error", "http_502", "exception").map { mapOf("reason" to "service", "cause" to it) },
+            events,
+        )
     }
 
     /** A second tap, or a tap while the automatic start is still on its way, doesn't make a second key. */

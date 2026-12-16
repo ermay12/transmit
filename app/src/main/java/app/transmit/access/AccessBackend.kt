@@ -141,6 +141,8 @@ data class AccessError(
     val detail: String? = null,
     /** The same call may succeed later (busy, Google or OpenRouter down, no connection): a purchase is sent again. */
     val retryable: Boolean = false,
+    /** What exactly failed, as a fixed word for [app.transmit.analytics.Analytics.trialFailed]: many causes share a [code]. */
+    val cause: String? = null,
 )
 
 /** What went wrong, in terms the app shows to the user. */
@@ -178,7 +180,8 @@ enum class AccessErrorCode {
             val retry = retryAfterSeconds?.let { it * 1000 }
             val retryable = error in RETRYABLE
             fun fail(code: AccessErrorCode) =
-                AccessResult.Failed(AccessError(code, retry, listOfNotNull(error, reason, state).joinToString("/"), retryable))
+                listOfNotNull(error, reason, state).joinToString("/")
+                    .let { AccessResult.Failed(AccessError(code, retry, it, retryable, cause = it.ifEmpty { null })) }
             return when (error) {
                 "integrity_failed" -> when (reason) {
                     "device_integrity" -> fail(DEVICE_NOT_SUPPORTED)

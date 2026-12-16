@@ -57,10 +57,16 @@ sealed interface WorkerReply {
     /** The result for the app, with [grant] reading a 200's body (null when it doesn't make sense). */
     fun toResult(grant: (JsonObject) -> Grant?): AccessResult = when (this) {
         is Ok -> grant(body)?.let { AccessResult.Granted(it) }
-            ?: AccessResult.Failed(AccessError(AccessErrorCode.SERVICE, detail = "Unreadable Worker response"))
+            ?: AccessResult.Failed(AccessError(AccessErrorCode.SERVICE, detail = "Unreadable Worker response", cause = "unreadable"))
         is Offline -> AccessResult.Failed(AccessError(AccessErrorCode.NETWORK, detail = cause.toString(), retryable = true))
         is Error -> when (val r = AccessErrorCode.resultFor(error, reason, state, retryAfterSeconds)) {
-            is AccessResult.Failed -> AccessResult.Failed(r.error.copy(retryable = delivery == Delivery.RETRY, detail = r.error.detail.orEmpty().ifEmpty { "HTTP $status" }))
+            is AccessResult.Failed -> AccessResult.Failed(
+                r.error.copy(
+                    retryable = delivery == Delivery.RETRY,
+                    detail = r.error.detail.orEmpty().ifEmpty { "HTTP $status" },
+                    cause = r.error.cause ?: "http_$status",
+                ),
+            )
             else -> r
         }
     }

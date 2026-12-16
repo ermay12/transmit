@@ -259,7 +259,7 @@ class AccessManager(
         var grant: Grant? = null
         val error = handle(activate = true) { backend.freePlan().also { grant = (it as? AccessResult.Granted)?.grant } }
         when {
-            error != null -> Analytics.trialFailed(error.code.name)
+            error != null -> Analytics.trialFailed(error.code.name, error.cause)
             grant?.restored == false -> Analytics.trialStarted()
         }
         error
@@ -436,7 +436,7 @@ class AccessManager(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Access backend failed", e)
-            AccessResult.Failed(AccessError(AccessErrorCode.SERVICE, detail = e.toString()))
+            AccessResult.Failed(AccessError(AccessErrorCode.SERVICE, detail = e.toString(), cause = "exception"))
         }
         return when (result) {
             is AccessResult.Granted -> {
