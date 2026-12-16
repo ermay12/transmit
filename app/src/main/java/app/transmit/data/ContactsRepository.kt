@@ -19,15 +19,21 @@ import java.util.concurrent.ConcurrentHashMap
 
 data class ContactInfo(
     val address: String,
+    /** Who it is. A number saved under several contacts names them all ("Ann or Ben"), as any could be meant. */
     val name: String?,
     val photoUri: Uri?,
     val lookupUri: Uri?,
+    /** The names of the contacts sharing this number, when there's more than one. */
+    val sharedBy: List<String> = emptyList(),
 ) {
     val isContact get() = lookupUri != null
     /** Formatting a number is slow enough to matter across a long conversation list, so it's done once. */
     val displayName: String by lazy { name ?: PhoneNumbers.format(address) }
-    /** For group titles: a contact's first name, or the whole number ("+1 555…" must not shrink to "+1"). */
-    val shortName get() = name?.substringBefore(' ') ?: displayName
+    /**
+     * For group titles: a contact's first name, or the whole number ("+1 555…" must not shrink to "+1"). Whole names
+     * where a number is shared: first names alone could be the same, or pass for two people.
+     */
+    val shortName get() = if (sharedBy.isNotEmpty()) displayName else name?.substringBefore(' ') ?: displayName
 }
 
 /** A conversation's title: the user's name for it if set, else its people (first names in a group). */
@@ -121,17 +127,15 @@ class ContactsRepository(private val context: Context, private val fixedNames: M
                 val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(address))
                 context.contentResolver.query(
                     uri,
-                    arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME, ContactsContract.PhoneLookup.PHOTO_THUMBNAIL_URI, ContactsContract.PhoneLookup.LOOKUP_KEY, ContactsContract.PhoneLookup._ID),
+                    arrayOf(
+                        ContactsContract.PhoneLookup._ID, ContactsContract.PhoneLookup.LOOKUP_KEY, ContactsContract.PhoneLookup.DISPLAY_NAME,
+                        ContactsContract.PhoneLookup.NUMBER, ContactsContract.PhoneLookup.PHOTO_THUMBNAIL_URI,
+                    ),
                     null, null, null,
                 )?.use { c ->
-                    if (c.moveToFirst()) {
-                        ContactInfo(
-                            address = address,
-                            name = c.getString(0),
-                            photoUri = c.getString(1)?.let(Uri::parse),
-                            lookupUri = ContactsContract.Contacts.getLookupUri(c.getLong(3), c.getString(2)),
-                        )
-                    } else null
+                    val matches = ArrayList<SavedNumber>()
+                    while (c.moveToNext()) matches += SavedNumber(c.getLong(0), c.getString(1), c.getString(2), c.getString(3) ?: address, c.getString(4))
+                    NumberOwners.of(address, matches)?.let { info(address, it) }
                 }
             }.getOrNull() ?: ContactInfo(address, null, null, null)
         }
@@ -140,9 +144,18 @@ class ContactsRepository(private val context: Context, private val fixedNames: M
         return info
     }
 
+    private fun info(address: String, owners: NumberOwners) = ContactInfo(
+        address = address,
+        name = NumberOwners.label(owners.names),
+        photoUri = owners.photo?.let(Uri::parse),
+        lookupUri = ContactsContract.Contacts.getLookupUri(owners.first.contactId, owners.first.lookupKey),
+        sharedBy = owners.names.takeIf { it.size > 1 }.orEmpty(),
+    )
+
     /**
      * Resolves many numbers with one read of the address book instead of a lookup each. Matches like
-     * PhoneLookup: same last seven digits, then a loose caller-ID comparison. Blocking.
+     * PhoneLookup: same last seven digits, then a loose caller-ID comparison. Names them as [lookup] does, or a chat's
+     * name would depend on which came first. Blocking.
      */
     fun prefetch(addresses: Collection<String>) {
         if (fixedNames != null || !canRead()) return
@@ -151,27 +164,26 @@ class ContactsRepository(private val context: Context, private val fixedNames: M
             a.isNotBlank() && a.none { it.isLetter() } && '@' !in a && !cache.containsKey(PhoneNumbers.matchKey(a))
         }.distinctBy { PhoneNumbers.matchKey(it) }
         if (todo.isEmpty()) return
-        data class Entry(val number: String, val info: ContactInfo)
-        val index = HashMap<String, MutableList<Entry>>()
+        val index = HashMap<String, MutableList<SavedNumber>>()
         val projection = arrayOf(
-            ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-            ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI, ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY,
-            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Phone.CONTACT_ID, ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI,
         )
         runCatching {
             context.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, null)?.use { c ->
                 while (c.moveToNext()) {
-                    val number = c.getString(0) ?: continue
-                    val info = ContactInfo(number, c.getString(1), c.getString(2)?.let(Uri::parse), ContactsContract.Contacts.getLookupUri(c.getLong(4), c.getString(3)))
-                    index.getOrPut(number.filter { it.isDigit() }.takeLast(7)) { mutableListOf() } += Entry(number, info)
+                    val number = c.getString(3) ?: continue
+                    index.getOrPut(number.filter { it.isDigit() }.takeLast(7)) { mutableListOf() } +=
+                        SavedNumber(c.getLong(0), c.getString(1), c.getString(2), number, c.getString(4))
                 }
             }
         }.onFailure { return }
         for (a in todo) {
-            val match = index[a.filter { it.isDigit() }.takeLast(7)]?.firstOrNull { PhoneNumberUtils.compare(it.number, a) }
+            val matches = index[a.filter { it.isDigit() }.takeLast(7)].orEmpty().filter { PhoneNumberUtils.compare(it.number, a) }
             val key = PhoneNumbers.matchKey(a)
-            val info = match?.info?.copy(address = a) ?: ContactInfo(a, fallbackNames[key], null, null)
-            cache[key] = if (info.photoUri == null) info.copy(photoUri = profilePhotos.photo(key)) else info
+            val found = NumberOwners.of(a, matches)?.let { info(a, it) } ?: ContactInfo(a, null, null, null)
+            cache[key] = found.copy(name = found.name ?: fallbackNames[key], photoUri = found.photoUri ?: profilePhotos.photo(key))
         }
     }
 

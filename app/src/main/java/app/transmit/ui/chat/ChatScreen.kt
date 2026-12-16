@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -475,6 +476,8 @@ private fun ChatTopBar(
     val context = LocalContext.current
     val title = chatTitle(people, customName)
     val first = people.firstOrNull()
+    // "Ann or Ben" has to show both names: the second is the one the user may not expect.
+    val shared = people.size == 1 && first?.sharedBy?.isNotEmpty() == true
     // A renamed chat keeps its people in view under the name.
     val subtitle = when {
         first == null -> null
@@ -485,7 +488,7 @@ private fun ChatTopBar(
     }
     Surface(color = MaterialTheme.colorScheme.surface) {
         Row(
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(60.dp).padding(end = 4.dp),
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).heightIn(min = 60.dp).padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
@@ -496,7 +499,7 @@ private fun ChatTopBar(
                 Avatar(title, first?.address ?: title, if (people.size == 1) first?.photoUri else groupPhoto, size = 36.dp, group = people.size > 1)
                 Spacer(Modifier.width(10.dp))
                 Column {
-                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = if (shared) 2 else 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                     if (demo) {
                         DemoTag(Modifier.padding(top = 2.dp))
                     } else if (subtitle != null) {
