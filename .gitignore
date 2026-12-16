@@ -8,3 +8,9 @@ build/
 .externalNativeBuild
 .cxx
 .kotlin/
+
+# Ads and promo material, kept on this machine only
+/docs/launch/ad-video/
+/docs/launch/promo-video/
+/docs/launch/store-assets/feature-graphic-ad-*
+/docs/launch/store-assets/render-feature-ad.sh
