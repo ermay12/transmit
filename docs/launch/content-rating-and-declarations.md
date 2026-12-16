@@ -224,7 +224,7 @@ What changed:
 
 ## For 1.2.0 (the free plan)
 
-**Draft (2026-12-16), not in Play Console.** It replaces 1.1.0's text in the same entry when you submit 1.2.0. Only the sentence about the free week changes: translation now turns on by itself wherever Play Integrity passes, and the key is for review devices where it doesn't. 482 of the 500 characters with the 73-character key (checked by script):
+**In Play Console since 2026-12-16, submitted with 282 (1.2.0).** It replaced 1.1.0's text in the same entry; the SMS declaration still has 1.1.0's. Only the sentence about the free week changes: translation now turns on by itself wherever Play Integrity passes, and the key is for review devices where it doesn't. 482 of the 500 characters with the 73-character key (checked by script):
 
 > No login needed. Pick your languages. On "Make Transmit your texting app" tap Continue with SMS and make Transmit the default SMS app. Texts on the phone and new ones show translated. Not translated? On "Turn on translation" (or in Settings > Advanced) tap "Use my own AI key", choose OpenRouter, paste the key below, tap Save. No SIM? Long-press that heading for a demo inbox.
 >

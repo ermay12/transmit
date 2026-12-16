@@ -18,7 +18,7 @@ Draft text for Play Console → Grow users → Store presence → **Main store l
 
 ## 1.2.0 (the free plan)
 
-Drafted 2026-12-16, not in Play Console. **No listing change is needed:** the live title, short description, full description and screenshots never mentioned the free week. (Only the [earlier draft](#earlier-draft) below does; it was never used.)
+Release notes submitted on 2026-12-16 with 282 (1.2.0). **No listing change is needed:** the live title, short description, full description and screenshots never mentioned the free week. (Only the [earlier draft](#earlier-draft) below does; it was never used.)
 
 **Release notes** ("What's new", en-US). The first two sentences are the owner's words for the notification; the last keeps the promise in section 12 of the privacy policy:
 
