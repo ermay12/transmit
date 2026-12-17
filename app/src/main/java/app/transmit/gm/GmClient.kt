@@ -504,7 +504,7 @@ class GmClient(
                             .setUnknownInt1(3)
                             .setDeviceID("messages-web-" + auth.sessionId.joinToString("") { "%02x".format(it) }),
                     )
-                    .setSomeData(SignInGaiaRequest.Inner.Data.newBuilder().setSomeData(ByteString.copyFrom(auth.refreshKey.publicKeyX509))),
+                    .setRefreshKey(SignInGaiaRequest.Inner.RefreshKey.newBuilder().setKey(ByteString.copyFrom(auth.refreshKey.publicKeyX509))),
             )
             .setNetwork(Gm.GOOGLE_NETWORK)
             .build()
