@@ -16,6 +16,14 @@ Draft text for Play Console → Grow users → Store presence → **Main store l
 - **[Subscriptions policy](https://support.google.com/googleplay/android-developer/answer/9900533):** disclose "the frequency of your billing cycle, the automatic renewal terms" and how to cancel. The description says plans renew monthly until cancelled, and that the free week doesn't convert to a paid plan.
 - Prices are left out of the text: they differ by country and Play shows them. The plan allowance estimates ("around 3,000 translations a month") were left out too, while they were unapproved. The developer approved them with the rest of the app copy on 2026-11-19 (`docs/product/copy-review.md`), so they can be added if you want them here.
 
+## 1.2.2 (Google's security check)
+
+No listing change. **Release notes** ("What's new", en-US):
+
+```text
+Fixes connecting to Google Messages when Google asks for an extra security check.
+```
+
 ## 1.2.1 (the incident banner)
 
 No listing change. **Release notes** ("What's new", en-US):
