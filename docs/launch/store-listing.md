@@ -18,9 +18,16 @@ Draft text for Play Console → Grow users → Store presence → **Main store l
 
 ## 1.2.2 (Google's security check)
 
-No listing change. **Release notes** ("What's new", en-US):
+No listing change. **Release notes** ("What's new", en-US), on internal testing:
 
 ```text
+Fixes connecting to Google Messages when Google asks for an extra security check.
+```
+
+On production and open testing (2026-12-16), which go straight from 1.2.0, so 1.2.1's line comes first:
+
+```text
+When something isn't working, Transmit now tells you in the app.
 Fixes connecting to Google Messages when Google asks for an extra security check.
 ```
 
