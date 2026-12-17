@@ -9,6 +9,7 @@
     "test": "vitest run",
     "build:pages": "node scripts/build-pages.mjs",
     "typecheck": "node scripts/build-pages.mjs && tsc --noEmit",
+    "incident": "node scripts/incident.mjs",
     "migrate:remote": "wrangler d1 migrations apply transmit --remote"
   },
   "devDependencies": {

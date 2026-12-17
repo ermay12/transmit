@@ -127,6 +127,7 @@ class SettingsRepository(private val context: Context) {
         fun scriptDisplay(r: Romanization) = stringPreferencesKey("script_display_${r.name}")
         val messageAlerted = booleanPreferencesKey("message_alerted")
         val doubleAlertsTipSeen = booleanPreferencesKey("double_alerts_tip_seen")
+        val dismissedIncident = stringPreferencesKey("dismissed_incident")
         fun modelCache(p: ProviderType) = stringPreferencesKey("model_cache_${p.name}")
     }
 
@@ -237,6 +238,11 @@ class SettingsRepository(private val context: Context) {
         if (price == null) map.remove(key) else map[key] = price
         p[K.prices] = encodePrices(map)
     }
+
+    /** The [app.transmit.access.Incident.version] whose banner the user dismissed. */
+    val dismissedIncident: Flow<String?> = context.dataStore.data.map { it[K.dismissedIncident] }.distinctUntilChanged()
+
+    suspend fun setDismissedIncident(version: String) = edit { it[K.dismissedIncident] = version }
 
     suspend fun cachedModels(provider: ProviderType): String? = context.dataStore.data.first()[K.modelCache(provider)]
     suspend fun cacheModels(provider: ProviderType, json: String) = edit { it[K.modelCache(provider)] = json }

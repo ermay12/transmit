@@ -90,6 +90,7 @@ class HomeViewModel(private val c: Workspace) : ViewModel() {
     }
 
     val canBuy get() = c.purchases.available
+    val incidents get() = c.incidents
 
     /** "Turn on" on the translation-is-off banner. */
     val turnOn = TurnOnTranslation(viewModelScope, c.access)

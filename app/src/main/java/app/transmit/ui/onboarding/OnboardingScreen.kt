@@ -72,6 +72,7 @@ import app.transmit.ui.access.PrivacyNote
 import app.transmit.ui.access.managedAiDisclosure
 import app.transmit.ui.access.TurnOnFailure
 import app.transmit.ui.access.TurnOnUi
+import app.transmit.ui.components.IncidentBanner
 import app.transmit.ui.components.LanguagePickerDialog
 import app.transmit.ui.settings.LevelSelector
 import app.transmit.ui.settings.OwnKeyDialog
@@ -178,6 +179,8 @@ fun OnboardingScreen(vm: SettingsViewModel, onPair: () -> Unit, onPlans: () -> U
             }
         }
         Spacer(Modifier.height(12.dp))
+        // Only while something is broken: signing in to Google or turning translation on may be what doesn't work.
+        IncidentBanner(vm.incidents)
         AnimatedContent(step, modifier = Modifier.weight(1f), label = "step") { st ->
             // Step 2 has little on it, so it sits in the middle of the screen rather than leaving the bottom half empty.
             BoxWithConstraints(Modifier.fillMaxSize()) {

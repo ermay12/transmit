@@ -21,12 +21,13 @@ key it gets here; no message text ever reaches the Worker.
 | `POST /v1/free` | Give this device its key for the free plan, or a new one after a reinstall, a subscription or a long time away |
 | `POST /v1/trial` | App versions before 1.2.0 only: start the 7-day free week, or re-issue its key after a reinstall ([below](#post-v1trial)) |
 | `POST /v1/subscription` | Verify a Play subscription and return or refresh its key: after a purchase, an upgrade, a switch to Transmit, a restore, daily, and when the allowance runs low |
+| `GET /v1/status` | The incident going on now, if any, for the app's banner ([below](#get-v1status)) |
 | `GET /v1/health` | Liveness check, returns `{"ok": true}` |
 | `GET /v1/health/jobs` | For the outside watchdog, not the app: 200 when both scheduled jobs ran lately, else 503 |
 | `GET /privacy` | The privacy policy, as an HTML page (the link in the app and in Play Console) |
 | `GET /` | A short HTML page that links to `/privacy` |
 
-There is no status endpoint. For the remaining allowance, call OpenRouter with
+There is no endpoint for the remaining allowance. Call OpenRouter with
 the app's own key: `GET https://openrouter.ai/api/v1/key` and read
 `data.limit_remaining` (see [Allowance](#allowance)).
 
@@ -77,6 +78,31 @@ wrong: handle it like the other `integrity_failed` reasons.
 `purchase_invalid` reasons: `token_unknown` (Google rejects the token),
 `unknown_product` (not `transmit_monthly` or `transmit_plus`),
 `product_mismatch` (the `productId` you sent differs from Google's).
+
+## GET /v1/status
+
+Whether there's an incident users should know about. The request carries nothing:
+no body, no identifiers. The app asks when it comes to the foreground and every 5
+minutes while it's open (since 1.2.1), and shows the incident in a banner.
+
+```json
+{
+  "incident": {
+    "id": "3",
+    "title": "Translations are slow",
+    "message": "New texts may take a few minutes to show translated. Sending and receiving work as usual.",
+    "startedAt": "2026-12-17T01:00:00.000Z",
+    "updatedAt": "2026-12-17T01:20:00.000Z"
+  }
+}
+```
+
+`incident` is `null` when nothing is going on. `title` (80 characters at most) and
+`message` (300) are plain text, shown as they are. Dismissing the banner hides it
+for that `id` and `updatedAt`, so an update shows it again.
+
+If the call fails, keep what the last answer said and don't tell the user: a
+backend that can't be reached isn't an incident it reported.
 
 ## POST /v1/free
 

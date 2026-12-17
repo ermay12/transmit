@@ -88,6 +88,7 @@ import app.transmit.ui.access.TurnOnTranslationSheet
 import app.transmit.ui.access.TurnOnUi
 import app.transmit.ui.components.Avatar
 import app.transmit.ui.components.DemoTag
+import app.transmit.ui.components.IncidentBanner
 import app.transmit.ui.components.Times
 import app.transmit.ui.media.ImageViewer
 import app.transmit.ui.media.MediaActions
@@ -281,6 +282,7 @@ fun ChatScreen(
                     }
                 }
             }
+            IncidentBanner(vm.incidents)
             LinkBanner(link, onPair = onPair, onUseHere = vm::useHere)
             val s = settings
             if (readOnly) {

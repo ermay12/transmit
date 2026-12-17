@@ -75,7 +75,7 @@ sealed interface WorkerReply {
 /** What happens to a purchase token after a call: delivered (or never deliverable), try again, or use the newer one. */
 enum class Delivery { DONE, RETRY, USE_NEWER_TOKEN }
 
-/** The Worker's two calls. Each takes up to about 30 s: the Worker calls Google and OpenRouter in turn. */
+/** The Worker's calls. The plan's two take up to about 30 s each: the Worker calls Google and OpenRouter in turn. */
 class WorkerApi(private val http: OkHttpClient = defaultHttp(), baseUrl: String = BASE_URL) {
     private val base = baseUrl.trimEnd('/')
 
@@ -108,8 +108,13 @@ class WorkerApi(private val http: OkHttpClient = defaultHttp(), baseUrl: String 
         },
     )
 
-    private suspend fun post(path: String, body: JsonObject): WorkerReply = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(base + path).post(body.toString().toRequestBody(JSON_MEDIA)).build()
+    /** Whether there's an incident to tell the user about ([Incident.from]). Sends nothing about the user or the phone. */
+    suspend fun status(): WorkerReply = call(Request.Builder().url("$base/v1/status").build())
+
+    private suspend fun post(path: String, body: JsonObject): WorkerReply =
+        call(Request.Builder().url(base + path).post(body.toString().toRequestBody(JSON_MEDIA)).build())
+
+    private suspend fun call(request: Request): WorkerReply = withContext(Dispatchers.IO) {
         try {
             http.newCall(request).execute().use { r -> parse(r.code, r.header("Retry-After"), r.body?.string().orEmpty()) }
         } catch (e: IOException) {

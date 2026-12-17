@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -25,12 +26,14 @@ import app.transmit.access.AccessListener
 import app.transmit.access.AccessManager
 import app.transmit.access.AccessStore
 import app.transmit.access.AccessWork
+import app.transmit.access.IncidentMonitor
 import app.transmit.access.PlayAccessBackend
 import app.transmit.analytics.Analytics
 import app.transmit.access.PlanRefresher
 import app.transmit.access.PurchaseQueue
 import app.transmit.access.Purchases
 import app.transmit.access.RefreshTrigger
+import app.transmit.access.WorkerApi
 import app.transmit.ai.AiService
 import app.transmit.ui.pairing.GoogleSignInCookies
 import app.transmit.ai.ProviderType
@@ -176,6 +179,10 @@ class AppContainer(val context: Context) {
     val planRefresh: PlanRefresher = PlanRefresher.forPlan(scope, purchases, access)
     /** Play Integrity for the free plan; warmed when a screen that can turn it on opens. */
     val deviceCheck = accessServices.attestation
+    /** A problem the Worker says is going on, for the banner; asked for while the app is on screen. */
+    val incidents = IncidentMonitor(
+        WorkerApi()::status, settings.dismissedIncident, settings::setDismissedIncident, scope, SystemClock::elapsedRealtime,
+    )
     val ai = AiService(settings, secrets, accessServices.managedAi)
     /**
      * SMS mode's inbox, sending and receiving: the phone's own SMS/MMS, while Transmit is the default SMS app. Made on
@@ -353,6 +360,9 @@ class TransmitApp : Application(), Configuration.Provider, SingletonImageLoader.
             process.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 container.access.watchPeriodEnd(busy = { container.purchases.flowOpen })
             }
+        }
+        process.lifecycleScope.launch {
+            process.repeatOnLifecycle(Lifecycle.State.STARTED) { container.incidents.watch() }
         }
     }
 

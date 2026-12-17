@@ -9,6 +9,7 @@ import { dataKeys } from "./crypto";
 import { handleFree } from "./free";
 import { HOME_HTML, PRIVACY_HTML, TERMS_HTML } from "./generated/pages";
 import { ApiError, errorResponse, html, json, log } from "./http";
+import { handleStatus } from "./incidents";
 import { checkPerMinute, networkKey } from "./ratelimit";
 import { handleSubscription } from "./subscription";
 import { handleTrial } from "./trial";
@@ -54,6 +55,8 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   "/v1/health": { GET: async () => json({ ok: true }) },
   // For the outside watchdog (.github/workflows/watchdog.yml): 503 when a scheduled job hasn't run lately.
   "/v1/health/jobs": { GET: async (_req, env, deps) => jobsHealth(env, deps.now()) },
+  // The incident going on now, if any, for the app's banner.
+  "/v1/status": { GET: async (_req, env) => handleStatus(env.DB) },
   "/v1/free": {
     POST: async (req, env, deps) => {
       const net = await network(req, env, deps);

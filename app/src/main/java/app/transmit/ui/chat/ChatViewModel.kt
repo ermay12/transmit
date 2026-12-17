@@ -372,6 +372,8 @@ class ChatViewModel(
     val budgetPrompt = MutableStateFlow<BudgetPrompt?>(null)
     /** A translation problem to show above the compose bar. */
     val banner = MutableStateFlow<ChatBanner?>(null)
+    /** For the banner when the Worker says something is broken. */
+    val incidents get() = c.incidents
     val downloading = MutableStateFlow<Set<String>>(emptySet())
     private val _toasts = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toasts: SharedFlow<String> = _toasts

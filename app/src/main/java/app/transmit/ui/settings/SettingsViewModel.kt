@@ -70,6 +70,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
 
     val accessManager get() = c.access
     val access = c.access.access
+    val incidents get() = c.incidents
     val allowance = c.access.allowance
     val turnOn = TurnOnTranslation(viewModelScope, c.access)
     val restoring = MutableStateFlow(false)

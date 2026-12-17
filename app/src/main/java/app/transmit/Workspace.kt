@@ -42,6 +42,7 @@ class Workspace(
     val ai get() = app.ai
     val access get() = app.access
     val purchases get() = app.purchases
+    val incidents get() = app.incidents
     val notifier get() = app.notifier
     val smart get() = app.smart
 

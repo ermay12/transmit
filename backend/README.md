@@ -20,10 +20,12 @@ service at [`/terms`](https://transmit.ermay12.workers.dev/terms).
 | `src/cron.ts` | Job every 10 minutes: refunds, renewals and lapses, expired free-week keys, free keys (limits and 90 days without use), retention (ended subscriptions, past days' network counts) |
 | `src/alerts.ts` | Hourly alert job: emails the developer through Resend (see [Alerts](#alerts)) |
 | `src/customers.ts` | The alert job's customer news email: free users and subscriptions (see [Customer emails](#customer-emails)) |
+| `src/incidents.ts` | `GET /v1/status`: the incident the app shows in a banner (see [Incidents](#incidents)) |
 | `src/google.ts`, `src/openrouter.ts` | API clients |
 | `src/shared-token.ts` | Shares the Google access token between isolates through D1 |
 | `src/ratelimit.ts` | Per-network call limits (Workers Rate Limiting binding), keyed by a daily keyed hash of the network |
 | `src/crypto.ts` | Keyed hashes (device, purchase token, network) and AES-GCM for stored secrets |
+| `scripts/incident.mjs` | `npm run incident`: starts, updates and ends that incident |
 | `scripts/build-pages.mjs` | Renders `GET /privacy` (from `docs/launch/privacy-policy.md`), `GET /terms` (from `docs/launch/terms-of-service.md`) and `GET /` into `src/generated/pages.ts`, which isn't committed |
 | `migrations/` | D1 schema |
 | `test/` | Vitest suite in the Workers runtime, with fake Google and OpenRouter |
@@ -47,6 +49,7 @@ How long:
 | `trial_days` | For good (daily totals, nothing per device) |
 | `locks`, `job_state` | Leases expire in 30 s; job state is overwritten |
 | `alert_events` | Error counts per hour, for a day |
+| `incidents` | For good (what the banner said and when; nothing about a person) |
 | `alerts_sent` | Until the alert clears (error alerts: a day after their last email) |
 
 ## Privacy: IP addresses and logs
@@ -253,6 +256,35 @@ users`, and each line has its time:
 - **Privacy:** plans, states and times only. No order numbers, keys, tokens or
   device IDs. To find a purchase in Play Console (Order management), go by its
   time.
+
+## Incidents
+
+When something is broken for users, tell them in the app: while an incident is
+going on, app versions from 1.2.1 show it in a banner in the inbox, in chats and
+during setup. No deploy or app release is needed.
+
+```sh
+cd backend
+set -a; . ~/.config/transmit/cloudflare.env; set +a
+npm run incident -- show
+npm run incident -- start "Translations are slow" "New texts may take a few minutes to show translated. Sending and receiving work as usual."
+npm run incident -- update "Translations are slow" "A fix is on its way. Sending and receiving work as usual."
+npm run incident -- end
+```
+
+- **Every user sees it,** within about 5 minutes with the app open, or when they
+  next open it. It goes away just as fast after `end`. Nothing ends an incident by
+  itself, so end it when it's over.
+- **An update** shows the banner again to people who dismissed it, so update only
+  when there's news.
+- **Wording:** say what doesn't work and what still does, in at most 80 characters
+  (title) and 300 (message), plain text. The app's copy rules hold: "translated",
+  never "AI", and nothing about cost. If it only concerns some people, say so
+  ("If you use RCS with Google Messages…").
+- **Nothing starts by itself.** The [alerts](#alerts) email you about problems, and
+  you decide whether users should hear about one.
+- **If the Worker or D1 is down,** the app can't ask, so it shows no incident.
+- **Cost:** one D1 read per call.
 
 ## Tests
 

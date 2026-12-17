@@ -115,6 +115,7 @@ import app.transmit.ui.access.allowanceBanner
 import app.transmit.ui.access.openPlayListing
 import app.transmit.ui.components.Avatar
 import app.transmit.ui.components.DemoTag
+import app.transmit.ui.components.IncidentBanner
 import app.transmit.ui.components.StatusBanner
 import app.transmit.ui.components.awaitSideways
 import app.transmit.ui.components.ReceiptIcon
@@ -281,8 +282,9 @@ fun HomeScreen(
         Column(Modifier.fillMaxSize().padding(padding)) {
             // The access banner (no AI, the allowance nearly or entirely used, the plan ended, in use elsewhere)
             // sits above the list, not in it: one that appears while Home is open would otherwise land above the
-            // first chat, where the list keeps its place, out of sight.
+            // first chat, where the list keeps its place, out of sight. So does an incident, for the same reason, first.
             if (!showArchived) {
+                IncidentBanner(vm.incidents)
                 val dismissed = { b: AllowanceBannerContent ->
                     when (b.dismiss) {
                         BannerDismiss.TRANSLATION_OFF -> offBannerDismissed

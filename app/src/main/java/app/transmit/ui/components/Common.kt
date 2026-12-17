@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,10 +38,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.transmit.access.IncidentMonitor
 import app.transmit.data.Language
 import app.transmit.notify.Avatars
 import coil3.compose.AsyncImage
@@ -171,6 +177,22 @@ fun StatusBanner(
                 }
             }
         }
+    }
+}
+
+/**
+ * A problem the Worker reports, in its words, while it's going on. Dismissed, it stays away until there's an update,
+ * on every screen. Screen readers announce it when it appears.
+ */
+@Composable
+fun IncidentBanner(incidents: IncidentMonitor, modifier: Modifier = Modifier) {
+    val incident by incidents.current.collectAsStateWithLifecycle()
+    incident?.let {
+        StatusBanner(
+            Icons.Default.Warning, it.title, it.message,
+            modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            onDismiss = { incidents.dismiss(it) },
+        )
     }
 }
 
