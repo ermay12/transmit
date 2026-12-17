@@ -16,6 +16,14 @@ Draft text for Play Console → Grow users → Store presence → **Main store l
 - **[Subscriptions policy](https://support.google.com/googleplay/android-developer/answer/9900533):** disclose "the frequency of your billing cycle, the automatic renewal terms" and how to cancel. The description says plans renew monthly until cancelled, and that the free week doesn't convert to a paid plan.
 - Prices are left out of the text: they differ by country and Play shows them. The plan allowance estimates ("around 3,000 translations a month") were left out too, while they were unapproved. The developer approved them with the rest of the app copy on 2026-11-19 (`docs/product/copy-review.md`), so they can be added if you want them here.
 
+## 1.2.1 (the incident banner)
+
+No listing change. **Release notes** ("What's new", en-US):
+
+```text
+When something isn't working, Transmit now tells you in the app.
+```
+
 ## 1.2.0 (the free plan)
 
 Release notes submitted on 2026-12-16 with 282 (1.2.0). **No listing change is needed:** the live title, short description, full description and screenshots never mentioned the free week. (Only the [earlier draft](#earlier-draft) below does; it was never used.)
