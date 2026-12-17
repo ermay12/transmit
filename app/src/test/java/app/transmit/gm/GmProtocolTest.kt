@@ -15,6 +15,7 @@ import app.transmit.gm.proto.Participant
 import app.transmit.gm.proto.ReactionData
 import app.transmit.gm.proto.ReactionEntry
 import app.transmit.gm.proto.ReplyMessage
+import app.transmit.gm.proto.SignInGaiaRequest
 import app.transmit.gm.proto.SmallInfo
 import app.transmit.gm.proto.SomeKindOfGroupID
 import app.transmit.gm.proto.EcP256PublicKey
@@ -42,6 +43,7 @@ import java.io.ByteArrayOutputStream
 import java.security.KeyFactory
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
+import app.transmit.gm.proto.BotGuardToken as BotGuardTokenProto
 import app.transmit.gm.proto.Message as GmMessage
 
 class GmProtocolTest {
@@ -363,6 +365,56 @@ class GmProtocolTest {
         val auth2 = hex("00000107") + ByteArray(28)
         assertEquals("🖍", GaiaPairingSession.emojiFor(auth2, 0))
         assertEquals("🧬", GaiaPairingSession.emojiFor(auth2, 1))
+    }
+
+    // ---- Google's bot check --------------------------------------------------------------------
+
+    /** The token goes in field 39 of the sign-in's inner message, with its salt as bytes. */
+    @Test
+    fun botCheckTokenEncodesWhereGoogleExpectsIt() {
+        val inner = SignInGaiaRequest.Inner.newBuilder()
+            .setBotGuardToken(
+                BotGuardTokenProto.newBuilder().setSnapshot("snap").setSalt(ByteString.copyFromUtf8("ABC")).setUnknownInt3(1).setIsRetry(1),
+            )
+            .build()
+        assertEquals("[" + "null,".repeat(38) + """["snap","QUJD",1,1]]""", Pblite.encode(inner))
+    }
+
+    @Test
+    fun botCheckAnswerCarriesTheBrowserItWasMadeIn() {
+        val token = botGuardAnswer(
+            """{"token":"snap","salt":"ABC","user_agent":"Mozilla/5.0","sec_ch_ua":"\"Chrome\";v=\"152\"","sec_ch_ua_mobile":"?1","sec_ch_ua_platform":"\"Android\"","sec_ch_ua_bitness":"64"}""",
+        )
+        assertEquals("snap", token.snapshot)
+        assertEquals("ABC", token.salt)
+        assertEquals(
+            mapOf(
+                "user-agent" to "Mozilla/5.0",
+                "sec-ch-ua" to "\"Chrome\";v=\"152\"",
+                "sec-ch-ua-mobile" to "?1",
+                "sec-ch-ua-platform" to "\"Android\"",
+            ),
+            token.headers,
+        )
+    }
+
+    /** A browser without client hints still gives a usable token; the hints are just left out. */
+    @Test
+    fun botCheckAnswerWithoutHints() {
+        val token = botGuardAnswer("""{"token":"snap","salt":"ABC","user_agent":"Mozilla/5.0"}""")
+        assertEquals(mapOf("user-agent" to "Mozilla/5.0"), token.headers)
+    }
+
+    @Test
+    fun botCheckFailuresAreNotTakenForTokens() {
+        // The script's own failures come back as an error field.
+        assertEquals(
+            "Security check failed: missing email or request key in config",
+            assertThrows(BotGuardException::class.java) { botGuardAnswer("""{"error":"missing email or request key in config"}""") }.message,
+        )
+        assertThrows(BotGuardException::class.java) { botGuardAnswer("""{"salt":"ABC"}""") }
+        assertThrows(BotGuardException::class.java) { botGuardAnswer("""{"token":"snap"}""") }
+        assertThrows(BotGuardException::class.java) { botGuardAnswer("not json") }
     }
 
     /** An account on several phones: only phones count (not this browser), newest first, each once. */

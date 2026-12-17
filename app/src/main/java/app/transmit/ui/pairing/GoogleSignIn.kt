@@ -183,7 +183,8 @@ fun GoogleSignIn(onSignedIn: (Map<String, String>) -> Unit, onIncomplete: () -> 
     }
 }
 
-private fun configureAsChrome(view: WebView) {
+/** Google refuses both sign-in and its bot check from a browser that owns up to being a WebView. */
+internal fun configureAsChrome(view: WebView) {
     val settings = view.settings
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true

@@ -77,6 +77,7 @@ class NotConnectedException : GmException("Not connected to Google Messages"), T
  */
 internal fun pairingFailureReason(e: Throwable): String = when (e) {
     is PairingException -> e.reason
+    is BotGuardException -> "bot_check_failed"
     is GmHttpException -> when {
         e.needsBotCheck -> "bot_check"
         e.accountNotAllowed -> "account_not_allowed"
@@ -93,8 +94,9 @@ internal fun pairingFailure(e: Throwable, phones: Int = 0): BridgeState.Pairing 
     val http = e as? GmHttpException
     val refused = http != null && (http.code == 401 || http.code == 403)
     val error = when {
-        http?.needsBotCheck == true ->
-            "Google wants an extra security check for this account, and Transmit can't do it. Open Google Messages, then try again later."
+        // Transmit does run Google's check; this is it coming back refused, or not finishing.
+        http?.needsBotCheck == true || e is BotGuardException ->
+            "Google's extra security check didn't pass. Try again, or try again later."
         http?.accountNotAllowed == true ->
             "Google doesn't let this account connect to Google Messages. This happens with work, school and supervised accounts."
         refused -> "Google didn't accept the sign-in. Sign in again."
@@ -134,6 +136,8 @@ class GmBridge(
      * pairing goes, so Google's cookies are never kept anywhere but the encrypted pairing.
      */
     private val clearWebSignIn: () -> Unit = {},
+    /** Runs Google's bot check when a Google-account sign-in is asked for one. */
+    private val botGuard: BotGuard? = null,
 ) {
     private val _state = MutableStateFlow<BridgeState>(if (secrets.has(AUTH_KEY)) BridgeState.Connecting else BridgeState.Unpaired)
     /** Pairing and the connection in full; the inbox and chats see it as a [app.transmit.messaging.LinkState]. */
@@ -266,7 +270,8 @@ class GmBridge(
         }
     }
 
-    private fun newClient(auth: GmAuth) = GmClient(auth, onEvent = { events.trySend(it) }, onAuthChanged = { saveAuth(auth) })
+    private fun newClient(auth: GmAuth) =
+        GmClient(auth, onEvent = { events.trySend(it) }, onAuthChanged = { saveAuth(auth) }, botGuard = botGuard)
 
     /**
      * Pairs through the Google account signed in with [cookies]: no second screen needed. The user

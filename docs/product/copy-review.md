@@ -134,7 +134,7 @@ The privacy policy link (`privacy_policy`) opens https://transmit.ermay12.worker
 | Pairing | `action_try_again` | Try again |
 | Pairing | `pair_sign_in_again` | Sign in again |
 | Pairing: sign-in left incomplete (new in 1.2.0, not reviewed) | `pair_sign_in_incomplete` | The Google sign-in didn't finish. Sign in again. |
-| Pairing: refused, Google wants its bot check (new in 1.2.0, not reviewed) | `pairingFailure` in `GmBridge.kt` | Google wants an extra security check for this account, and Transmit can't do it. Open Google Messages, then try again later. |
+| Pairing: Google's bot check didn't pass (new in 1.2.0, reworded for the bot check Transmit now runs, not reviewed) | `pairingFailure` in `GmBridge.kt` | Google's extra security check didn't pass. Try again, or try again later. |
 | Pairing: refused, account not allowed (new in 1.2.0, not reviewed) | `pairingFailure` in `GmBridge.kt` | Google doesn't let this account connect to Google Messages. This happens with work, school and supervised accounts. |
 | Pairing: QR code | `pair_qr_intro` | Show this code on another screen if you're using Transmit on the same phone as Google Messages. |
 | Pairing: QR code | `pair_qr_step_open` | Open Google Messages on your phone |

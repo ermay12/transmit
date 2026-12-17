@@ -8,6 +8,7 @@ import app.transmit.gm.proto.AlertType
 import app.transmit.gm.proto.AttachmentInfo
 import app.transmit.gm.proto.AuthMessage
 import app.transmit.gm.proto.AuthenticationContainer
+import app.transmit.gm.proto.BotGuardToken as BotGuardTokenProto
 import app.transmit.gm.proto.BridgeAuth
 import app.transmit.gm.proto.BrowserDetails
 import app.transmit.gm.proto.BrowserType
@@ -316,6 +317,8 @@ class GmClient(
     /** Called on the polling thread, in order; must not block. */
     private val onEvent: (GmEvent) -> Unit,
     private val onAuthChanged: () -> Unit,
+    /** Runs Google's bot check when it asks for one at sign-in. Without it, such a sign-in can't go through. */
+    private val botGuard: BotGuard? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val http = OkHttpClient.Builder()
@@ -494,21 +497,46 @@ class GmClient(
         post(buildRpc(ActionType.CANCEL_GAIA_PAIRING, null, requestId = session.id, messageType = MessageType.GAIA_2, encrypt = false, ttlMicros = GAIA_TTL_MICROS))
     }
 
+    /**
+     * Signs in to the Google account. Google asks some accounts for its bot check, and refuses the sign-in until it
+     * comes with one; the check can only be run in a browser, so [botGuard] does it and the sign-in is sent again.
+     */
     private suspend fun signInGaia(): SignInGaiaResponse {
+        try {
+            return signInGaia(null)
+        } catch (e: GmHttpException) {
+            if (!e.needsBotCheck || botGuard == null) throw e
+            Log.i(TAG, "Google asked for its bot check; running it")
+        }
+        val token = botGuard.mint(synchronized(auth.cookies) { LinkedHashMap(auth.cookies) })
+        return signInGaia(token)
+    }
+
+    private suspend fun signInGaia(botCheck: BotGuardToken?): SignInGaiaResponse {
+        val inner = SignInGaiaRequest.Inner.newBuilder()
+            .setDeviceID(
+                SignInGaiaRequest.Inner.DeviceID.newBuilder()
+                    .setUnknownInt1(3)
+                    .setDeviceID("messages-web-" + auth.sessionId.joinToString("") { "%02x".format(it) }),
+            )
+            .setRefreshKey(SignInGaiaRequest.Inner.RefreshKey.newBuilder().setKey(ByteString.copyFrom(auth.refreshKey.publicKeyX509)))
+        if (botCheck != null) {
+            inner.setBotGuardToken(
+                BotGuardTokenProto.newBuilder()
+                    .setSnapshot(botCheck.snapshot)
+                    .setSalt(ByteString.copyFromUtf8(botCheck.salt))
+                    .setUnknownInt3(1)
+                    // Always: Transmit only runs the check after Google refused a sign-in without one.
+                    .setIsRetry(1),
+            )
+        }
         val req = SignInGaiaRequest.newBuilder()
             .setAuthMessage(AuthMessage.newBuilder().setRequestID(uuid()).setNetwork(Gm.GOOGLE_NETWORK).setConfigVersion(Gm.configVersion))
-            .setInner(
-                SignInGaiaRequest.Inner.newBuilder()
-                    .setDeviceID(
-                        SignInGaiaRequest.Inner.DeviceID.newBuilder()
-                            .setUnknownInt1(3)
-                            .setDeviceID("messages-web-" + auth.sessionId.joinToString("") { "%02x".format(it) }),
-                    )
-                    .setRefreshKey(SignInGaiaRequest.Inner.RefreshKey.newBuilder().setKey(ByteString.copyFrom(auth.refreshKey.publicKeyX509))),
-            )
+            .setInner(inner)
             .setNetwork(Gm.GOOGLE_NETWORK)
             .build()
-        return call(Gm.SIGN_IN_GAIA, req, Gm.PBLITE, SignInGaiaResponse.newBuilder())
+        // Google ties the token to the browser that made it, so that browser's identity goes with it.
+        return call(Gm.SIGN_IN_GAIA, req, Gm.PBLITE, SignInGaiaResponse.newBuilder(), headers = botCheck?.headers.orEmpty())
     }
 
     private suspend fun sendGaia(session: GaiaPairingSession, action: ActionType, payload: ByteArray): GaiaPairingResponseContainer {
@@ -1197,12 +1225,13 @@ class GmClient(
         offset?.let { header("x-goog-upload-offset", it) }
     }
 
-    private fun relayRequest(url: String, body: ByteArray, contentType: String): Request =
+    private fun relayRequest(url: String, body: ByteArray, contentType: String, headers: Map<String, String> = emptyMap()): Request =
         Request.Builder().url(url)
             .post(body.toRequestBody(contentType.toMediaType()))
             .browserHeaders()
             .header("x-user-agent", "grpc-web-javascript/0.1")
             .header("x-goog-api-key", Gm.API_KEY)
+            .apply { headers.forEach { (name, value) -> header(name, value) } }
             .apply { addCookies(this) }
             .build()
 
@@ -1227,11 +1256,18 @@ class GmClient(
         if (changed) onAuthChanged()
     }
 
-    private suspend fun <T : ProtoMessage> call(url: String, payload: ProtoMessage, contentType: String, response: ProtoMessage.Builder): T {
+    private suspend fun <T : ProtoMessage> call(
+        url: String,
+        payload: ProtoMessage,
+        contentType: String,
+        response: ProtoMessage.Builder,
+        /** Browser headers to send instead of Transmit's own. */
+        headers: Map<String, String> = emptyMap(),
+    ): T {
         val body = if (contentType == Gm.PBLITE) Pblite.encode(payload).toByteArray() else payload.toByteArray()
         var attempt = 1
         while (true) {
-            val resp = http.newCall(relayRequest(url, body, contentType)).await()
+            val resp = http.newCall(relayRequest(url, body, contentType, headers)).await()
             updateCookies(resp)
             resp.use {
                 if (resp.code >= 500 && attempt < 3) {

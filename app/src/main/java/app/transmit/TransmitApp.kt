@@ -36,6 +36,7 @@ import app.transmit.access.RefreshTrigger
 import app.transmit.access.WorkerApi
 import app.transmit.ai.AiService
 import app.transmit.ui.pairing.GoogleSignInCookies
+import app.transmit.ui.pairing.WebViewBotGuard
 import app.transmit.ai.ProviderType
 import app.transmit.data.ContactsRepository
 import app.transmit.demo.DemoSession
@@ -137,6 +138,7 @@ class AppContainer(val context: Context) {
                 Handler(Looper.getMainLooper()).post { runCatching { GoogleSignInCookies.clear() } }
             }
         },
+        botGuard = WebViewBotGuard(context),
     )
     /**
      * SMS or RCS mode, from the SMS role, the Google Messages pairing and what was stored (docs/product/sms-mode.md).
