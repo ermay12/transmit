@@ -327,6 +327,28 @@ object GmMapping {
         MessageStatusType.INCOMING_EXPIRED_OR_NOT_AVAILABLE, MessageStatusType.INCOMING_AWAITING_AUTO_DOWNLOAD,
     )
 
+    /**
+     * An MMS the phone is downloading by itself. There's nothing to tell of yet: the notice names only the sender, so
+     * the phone keeps the message in the sender's own chat, and moves it (same id) to the group's if it turns out to be
+     * a group's. Whatever comes next is news: the message, or that it couldn't be downloaded.
+     */
+    fun isAutoDownloading(m: GmMessage) = m.messageStatus.status in setOf(
+        MessageStatusType.INCOMING_AUTO_DOWNLOADING, MessageStatusType.INCOMING_RETRYING_AUTO_DOWNLOAD,
+        MessageStatusType.INCOMING_AWAITING_AUTO_DOWNLOAD,
+    )
+
+    /**
+     * Whether [new] is an MMS's notice that comes after the MMS itself, [old]. The phone doesn't keep the order of its
+     * updates across conversations, and taking the notice would put a group's message back in its sender's chat.
+     */
+    fun isLateNotice(new: GmMessage, old: GmMessage) = !isDownloaded(new) && isDownloaded(old)
+
+    /** False for an MMS that's only a notice so far, whether it's downloading, waiting for the user or failed. */
+    fun isDownloaded(m: GmMessage) = !isPendingDownload(m) && m.messageStatus.status !in setOf(
+        MessageStatusType.INCOMING_DOWNLOAD_CANCELED, MessageStatusType.INCOMING_DOWNLOAD_FAILED_TOO_LARGE,
+        MessageStatusType.INCOMING_DOWNLOAD_FAILED_SIM_HAS_NO_DATA, MessageStatusType.INCOMING_DOWNLOAD_RESTRICTED,
+    )
+
     fun isListed(status: Int) = status in setOf(
         ConversationStatus.UNKNOWN_CONVERSATION_STATUS_VALUE, ConversationStatus.ACTIVE_VALUE,
         ConversationStatus.ARCHIVED_VALUE, ConversationStatus.KEEP_ARCHIVED_VALUE,

@@ -465,7 +465,9 @@ class GmBridge(
         }
     }
 
-    private suspend fun saveConversations(received: List<Conversation>) {
+    private suspend fun saveConversations(updates: List<Conversation>) {
+        val (outdated, received) = updates.partition { isOutdated(it) }
+        outdated.forEach { settle(it) }
         if (received.isEmpty()) return
         val before = received.associate { it.conversationID to gmDao.conversationById(it.conversationID) }
         // Read in Transmit, but the phone still says unread: an update from before it heard, or it never did.
@@ -503,20 +505,27 @@ class GmBridge(
         val threadId = GmMapping.threadId(msg.conversationID)
         val placeholders = replacePlaceholder(msg)
         val existing = gmDao.message(msg.messageID)
+        val before = existing?.parsed()
+        if (before != null && GmMapping.isLateNotice(msg, before)) return
         val outgoing = GmMapping.isOutgoing(msg)
         // A replayed message is only read if the phone said so: one that came while the connection was down is still
-        // unread, and is notified after the sync it starts.
-        val read = existing?.read ?: (outgoing || isOnScreen(threadId) || (isOld && oldMessageRead(threadId, msg)))
+        // unread, and is notified after the sync it starts. A group MMS starts out in its sender's chat, and having
+        // that one open didn't read it.
+        val read = existing?.takeIf { it.threadId == threadId }?.read
+            ?: (outgoing || isOnScreen(threadId) || (isOld && oldMessageRead(threadId, msg)))
         gmDao.upsertMessages(listOf(GmMapping.messageEntity(withKnownMedia(msg, existing, placeholders), read)))
         if (gmDao.conversation(threadId) == null) {
             client?.let { c -> runCatching { c.getConversation(msg.conversationID) }.getOrNull()?.let { saveConversations(listOf(it)) } }
         }
+        if (existing != null && existing.threadId != threadId) movedFrom(existing.threadId)
         // A reaction to the user's message comes as the message again, with the reaction on it.
-        if (existing != null && outgoing && !isOld) noticeReactions(threadId, existing, msg)
-        if (existing == null && !outgoing) {
+        if (before != null && outgoing && !isOld) noticeReactions(threadId, before, msg)
+        // Told of once it's here (or can't be), in the chat it turns out to belong to.
+        val downloaded = before != null && GmMapping.isAutoDownloading(before)
+        if ((existing == null || downloaded) && !outgoing && !GmMapping.isAutoDownloading(msg)) {
             if (!isOld) {
                 onIncoming(threadId, listOf(GmMapping.key(msg.messageID)))
-            } else if (!read && missedAfter.let { it != null && msg.timestamp / 1000 > it }) {
+            } else if (!read && missedAfter.let { it != null && (downloaded || msg.timestamp / 1000 > it) }) {
                 // Came while Transmit couldn't hear: notified once the sync has what the phone read meanwhile. Not
                 // right after pairing, nor older than the cache, when it's history (unread history the phone replays).
                 missed[msg.messageID] = threadId
@@ -525,13 +534,74 @@ class GmBridge(
         }
     }
 
+    private fun GmMessageEntity.parsed(): GmMessage? = runCatching { GmMessage.parseFrom(proto) }.getOrNull()
+
+    // ---- messages that move ------------------------------------------------------------------------
+
+    /**
+     * Whether [conv] names as its latest a message that has since gone to another conversation: a group MMS, which the
+     * phone keeps in its sender's chat until it's downloaded. One still waiting there says nothing yet, since the
+     * group's update can come before the message does.
+     */
+    private suspend fun isOutdated(conv: Conversation): Boolean {
+        val latest = conv.latestMessageID.takeIf { it.isNotEmpty() }?.let { gmDao.message(it) } ?: return false
+        return latest.threadId != GmMapping.threadId(conv.conversationID) && latest.parsed()?.let(GmMapping::isDownloaded) == true
+    }
+
+    /** A message left [threadId] for the conversation it belongs to: its notification and its place in the inbox follow. */
+    private suspend fun movedFrom(threadId: Long) {
+        onReadElsewhere(threadId)
+        conversation(threadId)?.takeIf { isOutdated(it) }?.let { settle(it) }
+    }
+
+    /**
+     * Puts the [isOutdated] conversation [conv] back to its own latest message. With none cached the phone is asked,
+     * and a chat that turns out to have none was only there for the message that left: it goes.
+     */
+    private suspend fun settle(conv: Conversation) {
+        val threadId = GmMapping.threadId(conv.conversationID)
+        if (newestMessage(threadId) != null) return backToLatest(conv)
+        scope.launch {
+            runCatching { fetchPage(conv.toBuilder().setUnread(false).build(), cursor = null) }.onFailure {
+                if (it is CancellationException) throw it
+                Log.w(TAG, "Fetching the chat a message left failed", it)
+            }
+            backToLatest(conv)
+        }
+    }
+
+    private suspend fun backToLatest(conv: Conversation) {
+        val threadId = GmMapping.threadId(conv.conversationID)
+        // Something newer came for it meanwhile.
+        if (conversation(threadId)?.let { !isOutdated(it) } == true) return
+        val newest = newestMessage(threadId)
+        if (newest == null) {
+            // If it does have messages (the phone couldn't be asked), the next sync's conversation list brings it back.
+            if (!isOnScreen(threadId)) gmDao.deleteConversation(threadId)
+            return
+        }
+        val settled = conv.toBuilder().setLatestMessageID(newest.messageId).setLastMessageTimestamp(newest.timestamp * 1000)
+            .clearLatestMessage().setUnread(gmDao.unreadIncoming(threadId, 1).isNotEmpty()).build()
+        gmDao.upsertConversations(listOf(GmMapping.conversationEntity(settled)))
+    }
+
+    /** Settles the cached conversations that are [isOutdated], such as the empty chats 1.2.2 and earlier left. */
+    @VisibleForTesting
+    internal suspend fun settleOutdated() {
+        for (row in gmDao.conversations()) {
+            val conv = runCatching { Conversation.parseFrom(row.proto) }.getOrNull() ?: continue
+            if (isOutdated(conv)) settle(conv)
+        }
+    }
+
+    // ---- reactions and missed messages -------------------------------------------------------------
+
     /**
      * Tells of the reactions others just put on the user's [msg], found by comparing it with the copy already cached,
-     * [existing]. Only as they happen: a replay doesn't say when its reactions came, so they could be days old.
+     * [before]. Only as they happen: a replay doesn't say when its reactions came, so they could be days old.
      */
-    private suspend fun noticeReactions(threadId: Long, existing: GmMessageEntity, msg: GmMessage) {
+    private suspend fun noticeReactions(threadId: Long, before: GmMessage, msg: GmMessage) {
         if (msg.reactionsCount == 0) return
-        val before = runCatching { GmMessage.parseFrom(existing.proto) }.getOrNull() ?: return
         // Without the conversation, the user's own reaction can't be told from someone else's.
         val conv = conversation(threadId) ?: return
         val added = GmMapping.reactionsAdded(before, msg, conv)
@@ -547,13 +617,17 @@ class GmBridge(
         }
     }
 
-    /** Notifies the [missed] messages still unread, recent, and not on screen: one call per conversation. */
+    /**
+     * Notifies the [missed] messages still unread, recent, and not on screen: one call per conversation. An MMS still
+     * downloading is told of when that ends.
+     */
     private suspend fun notifyMissed() {
         val found = synchronized(missed) { missed.toMap().also { missed.clear() } }
         if (found.isEmpty()) return
         val now = System.currentTimeMillis()
         found.keys.mapNotNull { gmDao.message(it) }
             .filter { !it.read && !it.outgoing && now - it.timestamp < MISSED_MAX_AGE_MS && !isOnScreen(it.threadId) }
+            .filter { it.parsed()?.let(GmMapping::isAutoDownloading) != true }
             .sortedBy { it.timestamp }
             .groupBy { it.threadId }
             .forEach { (threadId, rows) -> onIncoming(threadId, rows.map { GmMapping.key(it.messageId) }) }
@@ -645,10 +719,15 @@ class GmBridge(
                 runCatching { c.listConversations(ARCHIVED_CONVERSATIONS, ListConversationsRequest.Folder.ARCHIVE) }
                     .onSuccess { saveConversations(it.conversationsList) }
                 // Recent conversations get their latest messages ahead of time so they open instantly. A latest
-                // message that isn't cached is also how a text the phone never replayed shows up.
+                // message that isn't cached is also how a text the phone never replayed shows up, and one cached as
+                // still downloading how an MMS does that finished meanwhile.
                 for (conv in inbox.conversationsList.take(PREFETCH_CONVERSATIONS)) {
-                    if (gmDao.message(conv.latestMessageID) == null) fetchPage(conv, cursor = null, collectMissed = true)
+                    val latest = gmDao.message(conv.latestMessageID)
+                    if (latest == null || latest.parsed()?.let(GmMapping::isAutoDownloading) == true) {
+                        fetchPage(conv, cursor = null, collectMissed = true)
+                    }
                 }
+                settleOutdated()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -711,15 +790,22 @@ class GmBridge(
         var added = 0
         val after = missedAfter.takeIf { collectMissed }
         val threadId = GmMapping.threadId(conv.conversationID)
-        val rows = messages.map { m ->
+        val left = HashSet<Long>()
+        val rows = messages.mapNotNull { m ->
             val existing = gmDao.message(m.messageID)
+            val before = existing?.parsed()
+            if (before != null && GmMapping.isLateNotice(m, before)) return@mapNotNull null
             if (existing == null) added++
-            val read = existing?.read
+            val moved = existing != null && existing.threadId != GmMapping.threadId(m.conversationID)
+            if (moved) left += existing.threadId
+            val read = existing?.takeUnless { moved }?.read
                 ?: (GmMapping.isOutgoing(m) || m.timestamp < lastOutgoing || GmMapping.readByConversation(conv, m.timestamp / 1000, latestMs))
-            if (existing == null && !read && after != null && m.timestamp / 1000 > after) missed[m.messageID] = threadId
+            val downloaded = before != null && GmMapping.isAutoDownloading(before) && !GmMapping.isAutoDownloading(m)
+            if (!read && after != null && (downloaded || (existing == null && m.timestamp / 1000 > after))) missed[m.messageID] = threadId
             GmMapping.messageEntity(withKnownMedia(m, existing, placeholders[m.messageID].orEmpty()), read)
         }
         gmDao.upsertMessages(rows)
+        left.forEach { movedFrom(it) }
         return added
     }
 
