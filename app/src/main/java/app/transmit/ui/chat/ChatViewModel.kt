@@ -46,6 +46,7 @@ import app.transmit.messaging.TransportUnavailable
 import app.transmit.speech.ReadAloud
 import app.transmit.speech.SpeechText
 import app.transmit.speech.Spoken
+import app.transmit.ui.media.ChatPhotos
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -450,6 +451,13 @@ class ChatViewModel(
         changes = c.messaging.changes,
         requestOlder = { c.messaging.requestOlder(threadId) },
         reveal = ::loadThrough,
+    )
+
+    /** The chat's photos, for swiping through them in the viewer. */
+    val photos = ChatPhotos(
+        cached = { c.messaging.messages(threadId, Int.MAX_VALUE, beforeMs = Long.MAX_VALUE) },
+        changes = c.messaging.changes,
+        requestOlder = { c.messaging.requestOlder(threadId) },
     )
 
     init {

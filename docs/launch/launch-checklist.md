@@ -293,10 +293,11 @@ Since 2026-12-11 Google asks some accounts for its BotGuard check when Messages 
    - Still unseen: Google taking such a token at sign-in for a challenged account. That needs a sign-in Google challenges, or a build forced to send a token every time (what upstream exposes as `require_botguard`). Watch for "Google asked for its bot check" in logcat, and for `bot_check` or `bot_check_failed` in `pairing_failed`.
 4. [x] **(Play)** **Submitted 2026-12-16 23:59 ET:** 291 (1.2.2), full rollout on production and open testing, after review by the owner's request. Accounts Google doesn't challenge send the same sign-in as before, and the check only runs where the sign-in would fail anyway. Release notes: 1.2.1's and 1.2.2's lines together, since production goes straight from 1.2.0. No App content or Data safety answer changed. Managed publishing is off, so approval publishes it. Record the approval time here.
 
-## 16. 1.2.3 (group MMS)
+## 16. 1.2.3 (group MMS, swiping through photos)
 
 In RCS mode, each message or reaction in an SMS/MMS group alerted as "Multimedia message" from its sender, and left that person's chat at the top of the inbox, empty. An MMS notice names only the sender, so Google Messages keeps the message in the sender's own chat while it downloads, then sends it again, with the same id, in the group's. Transmit alerted to the notice, stayed quiet about the message itself, and never put the sender's chat back. Now it alerts when the download ends, in the chat the message belongs to; the sender's chat goes back to its own last message, or goes if it has none; and a notice that comes after its message is ignored. The next sync clears empty chats left by earlier versions.
 
 1. [x] **(code)** 11 unit tests (`GmBridgeGroupMmsTest`), 10 of which failed before the change. The order of the phone's updates is from mautrix-gmessages, which handles the same move, not from a recording of a phone.
-2. [ ] **(Play)** Internal testing. Record the versionCode and time here.
-3. [ ] Still to see on a phone: a message and a reaction in an MMS group each alert once, from the group, and the empty chats are gone.
+2. [x] **(code)** Asked for on 2026-12-26: swiping in the photo viewer goes through the chat's photos in the order they were sent, older to the left (`ui/media/PhotoViewer.kt`, `ChatPhotos.kt`). It covers every message cached for the chat, not only those the list has loaded; near the oldest, up to 4 pages of 50 messages are asked for from the phone. Videos are left out. 7 unit tests, and swiped through on the emulator in the demo.
+3. [ ] **(Play)** Internal testing. Record the versionCode and time here.
+4. [ ] Still to see on a phone: a message and a reaction in an MMS group each alert once, from the group, and the empty chats are gone; in RCS mode, swiping past the oldest cached photo brings older ones.

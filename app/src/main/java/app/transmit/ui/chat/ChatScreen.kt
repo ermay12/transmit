@@ -78,7 +78,6 @@ import app.transmit.data.ContactInfo
 import app.transmit.data.chatTitle
 import app.transmit.smart.SmartActions
 import app.transmit.smart.SmartEntity
-import app.transmit.messaging.Attachment
 import app.transmit.messaging.PhoneNumbers
 import app.transmit.ui.access.openPlayListing
 import app.transmit.ui.access.AiBlockDialog
@@ -90,8 +89,9 @@ import app.transmit.ui.components.Avatar
 import app.transmit.ui.components.DemoTag
 import app.transmit.ui.components.IncidentBanner
 import app.transmit.ui.components.Times
-import app.transmit.ui.media.ImageViewer
+import app.transmit.ui.media.ChatPhoto
 import app.transmit.ui.media.MediaActions
+import app.transmit.ui.media.PhotoViewer
 import app.transmit.ui.pairing.LinkBanner
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -129,7 +129,7 @@ fun ChatScreen(
     val search by vm.search.state.collectAsStateWithLifecycle()
     // Model, cost and dollar budgets are for people paying for their own AI.
     val aiDetails = access?.showsAiDetails == true
-    var viewing by remember { mutableStateOf<Attachment?>(null) }
+    var viewing by remember { mutableStateOf<ChatPhoto?>(null) }
     /** The message a tapped quote just scrolled to. */
     var highlighted by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -228,7 +228,7 @@ fun ChatScreen(
                                     onRetry = { vm.retry(item.message) },
                                     onDownload = { vm.download(item.message) },
                                     onAttachment = { a ->
-                                        if (a.isImage) viewing = a else scope.launch { MediaActions.open(context, a) }
+                                        if (a.isImage) viewing = ChatPhoto(item.key, a) else scope.launch { MediaActions.open(context, a) }
                                     },
                                     onLink = { link, all ->
                                         val from = item.message.sender?.let { (people[it] ?: ContactInfo(it, null, null, null)).displayName }
@@ -417,7 +417,7 @@ fun ChatScreen(
         )
     }
 
-    viewing?.let { ImageViewer(it) { viewing = null } }
+    viewing?.let { PhotoViewer(it, vm.photos) { viewing = null } }
 }
 
 /** Who wrote a quoted message: "You", or their name as the chat shows it. */
