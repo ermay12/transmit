@@ -31,6 +31,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
@@ -67,7 +68,8 @@ class PlanChangeCallsTest {
     private val answers = ConcurrentHashMap<String, MutableList<MockResponse>>()
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
 
-    private val ends = "2026-12-18T19:30:00Z"
+    /** A month from now: a subscription past its end counts as over. */
+    private val ends = Instant.now().plus(30, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString()
     private val endsAt = Instant.parse(ends).toEpochMilli()
 
     @Before fun setUp() {

@@ -32,6 +32,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 /**
  * Plus → Transmit, end to end: the plan Play's sheet opens with, the new token reaching the Worker (`backend/API.md`
@@ -53,7 +54,8 @@ class PlanSwitchTest {
     private lateinit var access: AccessManager
     private lateinit var purchases: Purchases
 
-    private val ends = "2026-12-18T19:30:00Z"
+    /** A month from now: a subscription past its end counts as over. */
+    private val ends = Instant.now().plus(30, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString()
     private val endsAt = Instant.parse(ends).toEpochMilli()
 
     @Before fun setUp() {
