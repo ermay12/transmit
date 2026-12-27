@@ -302,11 +302,12 @@ In RCS mode, each message or reaction in an SMS/MMS group alerted as "Multimedia
 3. [x] **(Play)** **On internal testing since 2026-12-26 18:49 ET:** 296 (1.2.3), `~/Downloads/transmit-1.2.3-296.aab`, signed with the upload key. Checked after the commit: internal 296, open testing and production both 291. The minified release build was swiped through on an emulator first.
 4. [ ] Still to see on a phone: a message and a reaction in an MMS group each alert once, from the group, and the empty chats are gone; in RCS mode, swiping past the oldest cached photo brings older ones.
 
-## 17. Next version: RCS turned off in Google Messages
+## 17. 1.2.4 (RCS turned off in Google Messages)
 
 Asked for on 2026-12-26. In RCS mode with RCS turned off on the phone, messages to an RCS group failed, and New chat with the same people opened that RCS group again (`GmBridge.threadFor` took the first cached chat with them), so there was no way to start their SMS/MMS group.
 
 1. [x] **(code)** An RCS group or business chat is read-only while RCS is off (`GmMapping.needsRcs`, `GmBridge.cantSend`): in place of the compose bar it says so, with a button, "Text this group by SMS/MMS", that opens the SMS/MMS chat with the same people or starts it. New chat passes the RCS group over in the same way. SMS mode's notice has the button too. One-to-one chats keep the compose bar, as Google Messages sends those by SMS.
 2. [x] **(code)** RCS counts as off only when the phone's settings say so for the switch and for every SIM (`GmMapping.rcsOff`), so a field left out can't stop a working chat from sending. 8 unit tests (`GmBridgeRcsOffTest`, `CanTextTest`). Tried on an emulator: RCS mode with faked phone updates, SMS mode with an RCS group added to the message store.
-3. [ ] Still to see on a phone, in RCS mode: the notice appears after turning RCS off and goes after turning it on; the button makes an SMS/MMS group and doesn't bring the RCS one back (then it says "Google Messages opened the RCS chat instead"); one-to-one RCS chats send by SMS.
-4. [ ] **(owner)** The new copy: `rcs_off_read_only`, `rcs_chat_text_instead` (`docs/product/copy-review.md`).
+3. [ ] **(Play)** Internal testing. Record the versionCode and time here.
+4. [ ] Still to see on a phone, in RCS mode: the notice appears after turning RCS off and goes after turning it on; the button makes an SMS/MMS group and doesn't bring the RCS one back (then it says "Google Messages opened the RCS chat instead"); one-to-one RCS chats send by SMS.
+5. [ ] **(owner)** The new copy: `rcs_off_read_only`, `rcs_chat_text_instead` (`docs/product/copy-review.md`).

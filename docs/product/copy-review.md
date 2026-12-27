@@ -1,6 +1,6 @@
 **Approved by the developer on 2026-11-19: all copy in this file, as it stands at 1.0.0-beta6 (3e29e19).** Copy changed after that needs a new review.
 
-## Next version: RCS turned off (2026-12-26)
+## 1.2.4: RCS turned off (2026-12-26)
 
 **Not yet reviewed.**
 
