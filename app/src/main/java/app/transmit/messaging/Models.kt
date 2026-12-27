@@ -109,8 +109,8 @@ data class Conversation(
     /** The group's picture in Google Messages (RCS groups); null for one-to-one chats. */
     val groupPhoto: Uri? = null,
     /**
-     * Can be read but not answered here: in SMS mode, an RCS group or business chat Google Messages kept in the phone's
-     * store ([Inbox.readOnly]). Share targets leave it out.
+     * Can be read but not answered here: an RCS group or business chat, in SMS mode (Google Messages kept it in the
+     * phone's store) or while RCS is off in Google Messages ([Inbox.readOnly]). Share targets leave it out.
      */
     val readOnly: Boolean = false,
 ) {

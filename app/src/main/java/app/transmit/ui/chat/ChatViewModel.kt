@@ -323,6 +323,8 @@ class ChatViewModel(
     val recipients = MutableStateFlow<List<String>>(emptyList())
     /** Can be read but not answered here ([app.transmit.messaging.Inbox.readOnly]): no compose bar or reactions. */
     val readOnly = MutableStateFlow(false)
+    /** The SMS/MMS chat with the same people is being opened ([textInstead]). */
+    val openingText = MutableStateFlow(false)
     val groupPhoto = MutableStateFlow<android.net.Uri?>(null)
     val people = MutableStateFlow<Map<String, ContactInfo>>(emptyMap())
     private val raw = MutableStateFlow<List<Message>>(emptyList())
@@ -472,7 +474,6 @@ class ChatViewModel(
         viewModelScope.launch {
             val r = c.messaging.recipientsForThread(threadId)
             recipients.value = r
-            readOnly.value = c.messaging.readOnly(threadId)
             refreshPeople()
             chat.value = c.policy.effective(threadId, c.settings.current(), r)
             val draft = c.dao.draft(threadId)
@@ -558,6 +559,7 @@ class ChatViewModel(
     }
 
     private suspend fun load() {
+        readOnly.value = c.messaging.readOnly(threadId)
         // The newest screenful first so a long history doesn't hold up the conversation, then the full page.
         if (!loaded.value) {
             val first = c.messaging.messages(threadId, FIRST_SCREEN)
@@ -932,6 +934,23 @@ class ChatViewModel(
             runCatching { c.messaging.download(m) }
                 .onSuccess { downloading.update { it + m.key } }
                 .onFailure { toast(it.message ?: "Couldn't download this message") }
+        }
+    }
+
+    /** Opens the SMS/MMS chat with this one's people, started if there's none, for where this one is [readOnly]. */
+    fun textInstead(open: (Long) -> Unit) {
+        if (openingText.value) return
+        openingText.value = true
+        viewModelScope.launch {
+            try {
+                open(withContext(Dispatchers.IO) { c.messaging.threadIdFor(recipients.value) })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast((e as? TransportUnavailable)?.startChatMessage ?: e.message ?: "Couldn't start the chat")
+            } finally {
+                openingText.value = false
+            }
         }
     }
 

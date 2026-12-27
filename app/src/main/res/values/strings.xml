@@ -84,6 +84,13 @@
         notification reply tries.
     -->
     <string name="rcs_chat_read_only">RCS chats can\'t be answered by SMS</string>
+    <!--
+        The same place in RCS mode, in an RCS group or business chat while RCS is turned off in Google Messages. Also the
+        error if a share or a notification reply tries.
+    -->
+    <string name="rcs_off_read_only">You can\'t message this RCS chat while RCS is off in Google Messages</string>
+    <!-- The button under either: opens the SMS/MMS chat with the same people, starting it if there's none. -->
+    <string name="rcs_chat_text_instead">Text this group by SMS/MMS</string>
     <!-- SMS mode, after the user made another app the default SMS app: pair with Google Messages, or take SMS back. -->
     <string name="connect_gm_title">Connect Google Messages</string>
     <string name="connect_gm_body">Connect Transmit to Google Messages to get all your texts, including RCS.</string>

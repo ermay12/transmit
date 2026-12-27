@@ -1,5 +1,15 @@
 **Approved by the developer on 2026-11-19: all copy in this file, as it stands at 1.0.0-beta6 (3e29e19).** Copy changed after that needs a new review.
 
+## Next version: RCS turned off (2026-12-26)
+
+**Not yet reviewed.**
+
+| Where | String resource | English text |
+| --- | --- | --- |
+| RCS mode: an RCS group or business chat while RCS is off, in place of the compose bar | `rcs_off_read_only` | You can't message this RCS chat while RCS is off in Google Messages |
+| Under that, and under SMS mode's `rcs_chat_read_only`: the button | `rcs_chat_text_instead` | Text this group by SMS/MMS |
+| When Google Messages opens the RCS group again instead (`GmBridge.threadFor`) | | Google Messages opened the RCS chat instead. Start the SMS/MMS group there, and it will show up here. |
+
 ## 1.2.0: the free plan (2026-12-16)
 
 The free week's strings are gone; rows below that still name it (`access_start_trial`, `trial_failed_*`, `banner_trial_*`, `banner_free_week_*`, `allowance_trial*`, `ended_free_week`…) are history. The owner's rule: **no app copy says "free" or mentions cost**, except the one-time notification (`CopyTest.onlyTheNewsSaysFree`). The notification is the owner's wording. The owner saw the rest in screenshots on 2026-12-16, but hasn't approved it line by line.

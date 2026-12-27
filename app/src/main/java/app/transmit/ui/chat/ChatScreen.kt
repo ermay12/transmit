@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -101,7 +102,8 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ChatScreen(
-    vm: ChatViewModel, onBack: () -> Unit, onPair: () -> Unit, onPlans: () -> Unit, onOwnKey: () -> Unit, onTurnOnRcs: () -> Unit = {},
+    vm: ChatViewModel, onBack: () -> Unit, onPair: () -> Unit, onPlans: () -> Unit, onOwnKey: () -> Unit,
+    onTurnOnRcs: (() -> Unit)? = null, onOpenChat: (Long) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -115,6 +117,7 @@ fun ChatScreen(
     val people by vm.people.collectAsStateWithLifecycle()
     val recipients by vm.recipients.collectAsStateWithLifecycle()
     val readOnly by vm.readOnly.collectAsStateWithLifecycle()
+    val openingText by vm.openingText.collectAsStateWithLifecycle()
     val groupPhoto by vm.groupPhoto.collectAsStateWithLifecycle()
     val budgetPrompt by vm.budgetPrompt.collectAsStateWithLifecycle()
     val banner by vm.banner.collectAsStateWithLifecycle()
@@ -286,7 +289,12 @@ fun ChatScreen(
             LinkBanner(link, onPair = onPair, onUseHere = vm::useHere)
             val s = settings
             if (readOnly) {
-                ReadOnlyNotice(onTurnOnRcs, Modifier.navigationBarsPadding())
+                ReadOnlyNotice(
+                    onTurnOnRcs,
+                    onText = if (canText(recipients)) ({ vm.textInstead(onOpenChat) }) else null,
+                    opening = openingText,
+                    Modifier.navigationBarsPadding(),
+                )
             } else if (s != null && target != null) {
                 // The quote follows the message's bubble: its translation arriving, or a switch to the original.
                 val reply = compose.replyTo?.let { r -> items.firstOrNull { it.key == r.key }?.toQuote() ?: r }
@@ -524,26 +532,43 @@ private fun ChatTopBar(
     }
 }
 
+/** Whether [recipients] can be texted by SMS/MMS: phone numbers, not a business's agent or an RCS group's stand-in. */
+internal fun canText(recipients: List<String>) = recipients.isNotEmpty() && recipients.none(PhoneNumbers::isShortCodeOrAlpha)
+
 /**
- * In place of the compose bar where nothing can be sent ([ChatViewModel.readOnly]): an RCS group or business chat in SMS
- * mode. Shaped like the chat's banner, its next step after the text: Turn on RCS.
+ * In place of the compose bar where nothing can be sent ([ChatViewModel.readOnly]): an RCS group or business chat, in SMS
+ * mode or while RCS is off in Google Messages. Shaped like the chat's banner. In SMS mode its next step follows the
+ * text: Turn on RCS ([onTurnOnRcs]). [onText] opens the SMS/MMS chat with the same people; null where there can't be one.
  */
 @Composable
-private fun ReadOnlyNotice(onTurnOnRcs: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = modifier.fillMaxWidth()) {
-        Row(Modifier.clickable(onClick = onTurnOnRcs).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            Spacer(Modifier.width(10.dp))
-            val action = stringResource(R.string.rcs_title)
-            Text(
-                buildAnnotatedString {
-                    append(stringResource(R.string.rcs_chat_read_only))
-                    append(" · ")
-                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)) { append(action) }
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
+private fun ReadOnlyNotice(onTurnOnRcs: (() -> Unit)?, onText: (() -> Unit)?, opening: Boolean, modifier: Modifier = Modifier) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier) {
+            Row(
+                Modifier.fillMaxWidth().clickable(enabled = onTurnOnRcs != null) { onTurnOnRcs?.invoke() }.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                Spacer(Modifier.width(10.dp))
+                val text = stringResource(if (onTurnOnRcs != null) R.string.rcs_chat_read_only else R.string.rcs_off_read_only)
+                val action = stringResource(R.string.rcs_title)
+                Text(
+                    buildAnnotatedString {
+                        append(text)
+                        if (onTurnOnRcs != null) {
+                            append(" · ")
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)) { append(action) }
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+            if (onText != null) {
+                Button(onClick = onText, enabled = !opening, modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
+                    Text(stringResource(R.string.rcs_chat_text_instead))
+                }
+            }
         }
     }
 }

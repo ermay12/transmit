@@ -4,17 +4,20 @@ import app.transmit.data.db.GmConversationEntity
 import app.transmit.data.db.GmMessageEntity
 import app.transmit.gm.proto.Conversation
 import app.transmit.gm.proto.ConversationStatus
+import app.transmit.gm.proto.ConversationType
 import app.transmit.gm.proto.EmojiType
 import app.transmit.gm.proto.MediaContent
 import app.transmit.gm.proto.MessageStatusType
 import app.transmit.gm.proto.Participant
 import app.transmit.gm.proto.ReactionData
 import app.transmit.gm.proto.ReactionEntry
+import app.transmit.gm.proto.Settings
 import app.transmit.messaging.DeliveryStatus
 import app.transmit.messaging.Message
 import app.transmit.messaging.NewReaction
 import app.transmit.messaging.PhoneNumbers
 import app.transmit.messaging.Photomoji
+import app.transmit.messaging.RcsAddresses
 import app.transmit.messaging.Reaction
 import app.transmit.gm.proto.Message as GmMessage
 
@@ -131,6 +134,23 @@ object GmMapping {
         val visible = others.filter { it.isVisible }.ifEmpty { others }
         return visible.map(::address).filter { it.isNotEmpty() }.distinct()
     }
+
+    /**
+     * Whether only RCS can carry [conv]: an RCS group, or a business chat. Google Messages sends to one person by SMS
+     * when RCS is off, but these it can't.
+     */
+    fun needsRcs(conv: Conversation): Boolean {
+        if (conv.type != ConversationType.RCS) return false
+        val recipients = recipients(conv)
+        return conv.isGroupChat || recipients.size > 1 || recipients.any(RcsAddresses::isStandIn)
+    }
+
+    /**
+     * Whether RCS is turned off on the phone. Only when its switch and every SIM say so: a field the phone left out
+     * reads as off, and taking RCS for off stops working chats from sending.
+     */
+    fun rcsOff(settings: Settings): Boolean =
+        settings.hasRCSSettings() && !settings.rcsSettings.isEnabled && settings.simCardsList.none { it.rcsChats.enabled }
 
     fun address(p: Participant): String =
         p.id.number.ifEmpty { p.formattedNumber }.ifEmpty { p.id.participantID }

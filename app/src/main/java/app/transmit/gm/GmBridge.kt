@@ -149,6 +149,10 @@ class GmBridge(
     /** Google-account pairing: phones already asked this time, so "a different phone" moves on to the next. */
     @Volatile private var askedPhones: Set<String> = emptySet()
     @Volatile private var settings: Settings? = null
+
+    /** RCS is turned off in Google Messages ([GmMapping.rcsOff]). False until the phone says so. */
+    private val _rcsOff = MutableStateFlow(false)
+    val rcsOff: StateFlow<Boolean> = _rcsOff
     private val lifecycle = Mutex()
 
     private val fetchedLatest = Collections.synchronizedSet(HashSet<Long>())
@@ -359,6 +363,7 @@ class GmBridge(
         gmDao.clearConversations()
         fetchedLatest.clear()
         exhausted.clear()
+        _rcsOff.value = false
         mediaDir.deleteRecursively()
         clearWebSignIn()
     }
@@ -430,6 +435,7 @@ class GmBridge(
                 gmDao.clearConversations()
                 missedAfter = null
                 missed.clear()
+                _rcsOff.value = false
                 _state.value = BridgeState.Connecting
             }
             GmEvent.Ready -> {
@@ -458,7 +464,10 @@ class GmBridge(
                 AlertType.BROWSER_ACTIVE -> _state.update { if (it is BridgeState.Connected) it.copy(inactive = false) else it }
                 else -> Unit
             }
-            is GmEvent.SettingsUpdate -> if (e.settings.simCardsCount > 0) settings = e.settings
+            is GmEvent.SettingsUpdate -> if (e.settings.simCardsCount > 0) {
+                settings = e.settings
+                _rcsOff.value = GmMapping.rcsOff(e.settings)
+            }
             is GmEvent.ConversationUpdate -> saveConversations(listOf(e.conversation))
             is GmEvent.MessageUpdate -> saveMessage(e.message, e.isOld)
             is GmEvent.Typing -> Unit
@@ -812,14 +821,28 @@ class GmBridge(
     suspend fun conversation(threadId: Long): Conversation? =
         gmDao.conversation(threadId)?.let { Conversation.parseFrom(it.proto) }
 
+    /** Nothing can be sent to [conv] now: only RCS can carry it, and RCS is off. */
+    fun cantSend(conv: Conversation): Boolean = rcsOff.value && GmMapping.needsRcs(conv)
+
     /** The conversation with exactly [numbers]: a cached one, else one the phone finds or creates. */
-    suspend fun threadFor(numbers: List<String>): Long {
+    suspend fun threadFor(numbers: List<String>): Long =
+        threadFor(numbers) { rcsGroup -> requireClient().getOrCreateConversation(numbers, rcsGroup) }
+
+    /**
+     * With RCS off, an RCS group of the same people is passed over for their SMS/MMS one, which is another conversation.
+     * [open] has the phone find or create one; it's told whether that may be an RCS group.
+     */
+    @VisibleForTesting
+    internal suspend fun threadFor(numbers: List<String>, open: suspend (rcsGroup: Boolean) -> Conversation): Long {
         val wanted = numbers.map(PhoneNumbers::matchKey).toSet()
         for (row in gmDao.conversations()) {
             val conv = runCatching { Conversation.parseFrom(row.proto) }.getOrNull() ?: continue
-            if (GmMapping.recipients(conv).map(PhoneNumbers::matchKey).toSet() == wanted) return row.threadId
+            if (GmMapping.recipients(conv).map(PhoneNumbers::matchKey).toSet() == wanted && !cantSend(conv)) return row.threadId
         }
-        val conv = requireClient().getOrCreateConversation(numbers)
+        val conv = open(!rcsOff.value)
+        if (cantSend(conv)) {
+            throw GmException("Google Messages opened the RCS chat instead. Start the SMS/MMS group there, and it will show up here.")
+        }
         saveConversations(listOf(conv))
         return GmMapping.threadId(conv.conversationID)
     }

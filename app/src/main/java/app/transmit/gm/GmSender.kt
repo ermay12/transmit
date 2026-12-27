@@ -3,6 +3,7 @@ package app.transmit.gm
 import android.content.Context
 import android.provider.OpenableColumns
 import android.util.Log
+import app.transmit.R
 import app.transmit.data.db.GmDao
 import app.transmit.data.db.TransmitDao
 import app.transmit.messaging.AttachmentTooLargeException
@@ -79,6 +80,7 @@ class GmSender(
                 if (size > MAX_ATTACHMENT_BYTES) throw AttachmentTooLargeException(a.name ?: "Attachment", MAX_ATTACHMENT_BYTES)
             }
             val conv = conversation(threadId)
+            requireSendable(conv)
             val parts = split(text, attachments, captions = conv.type == ConversationType.SMS)
                 .mapIndexed { i, (t, a) -> Outgoing(threadId, t, a, replyTo?.let(GmMapping::messageId).takeIf { i == 0 }) }
             val queued = parts.mapIndexed { i, p -> queue(conv, p, if (i == parts.lastIndex) prepare else null) }
@@ -90,6 +92,11 @@ class GmSender(
 
     private suspend fun conversation(threadId: Long) =
         bridge.conversation(threadId) ?: throw GmException("That conversation isn't on your phone anymore")
+
+    /** The chat doesn't offer sending where it can't work; this also stops a share, a notification reply or a retry. */
+    private fun requireSendable(conv: Conversation) {
+        if (bridge.cantSend(conv)) throw GmException(context.getString(R.string.rcs_off_read_only))
+    }
 
     /** Shows [p] as a sending placeholder; [deliver] then sends it. */
     private suspend fun queue(conv: Conversation, p: Outgoing, prepare: (suspend (key: String) -> Unit)? = null): Pair<GmMessage, Outgoing> {
@@ -176,6 +183,8 @@ class GmSender(
     /** Sends a failed message again, as a new message. */
     override suspend fun retry(message: Message): SendResult? = withContext(Dispatchers.IO) {
         val id = GmMapping.messageId(message.key) ?: return@withContext null
+        // Before the failed copy goes, which would lose it.
+        bridge.conversation(message.threadId)?.let(::requireSendable)
         val pending = outgoing.remove(id)
         // The new copy keeps the translation shown for the failed one.
         val keepTranslation: suspend (String) -> Unit = { key -> dao.copyTranslations(message.key, key) }
@@ -202,6 +211,7 @@ class GmSender(
             else -> SendReactionRequest.Action.SWITCH
         }
         val conv = bridge.conversation(message.threadId)
+        conv?.let(::requireSendable)
         val req = SendReactionRequest.newBuilder()
             .setMessageID(id)
             .setReactionData(ReactionData.newBuilder().setUnicode(emoji).setType(GmMapping.emojiType(emoji)))

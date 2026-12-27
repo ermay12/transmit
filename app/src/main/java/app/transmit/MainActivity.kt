@@ -424,7 +424,8 @@ private fun TransmitNav(c: AppContainer, initial: NavRequest?, requests: Flow<Na
             ChatScreen(
                 vm, onBack = { if (!nav.popBackStack()) onExit() }, onPair = { nav.navigate(Routes.pair()) },
                 onPlans = openPlans, onOwnKey = { nav.navigate(Routes.settings(ownKey = true)) },
-                onTurnOnRcs = { nav.navigate(Routes.turnOnRcs("chat")) },
+                onTurnOnRcs = { nav.navigate(Routes.turnOnRcs("chat")); Unit }.takeIf { Roots.rcsBanner(mode) },
+                onOpenChat = { nav.openChat(it, fresh = true) },
             )
         }
         composable(Routes.NEW, arguments = listOf(navArgument("group") { type = NavType.BoolType; defaultValue = false })) { entry ->

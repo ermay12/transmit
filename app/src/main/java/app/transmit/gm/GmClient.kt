@@ -1062,11 +1062,12 @@ class GmClient(
         return resp.toBuilder().clearMessages().addAllMessages(resp.messagesList.map(::withIds)).build()
     }
 
-    suspend fun getOrCreateConversation(numbers: List<String>): Conversation {
+    /** [rcsGroup]: the phone may make a group of RCS users an RCS group. */
+    suspend fun getOrCreateConversation(numbers: List<String>, rcsGroup: Boolean): Conversation {
         val req = GetOrCreateConversationRequest.newBuilder()
             .addAllNumbers(numbers.map { ContactNumber.newBuilder().setMysteriousInt(2).setNumber(it).setNumber2(it).build() })
         var resp = request(ActionType.GET_OR_CREATE_CONVERSATION, req.build(), userInitiated = true).typed<GetOrCreateConversationResponse>()
-        if (resp.status == GetOrCreateConversationResponse.Status.CREATE_RCS) {
+        if (rcsGroup && resp.status == GetOrCreateConversationResponse.Status.CREATE_RCS) {
             // A group of RCS users: the phone wants confirmation to create an RCS group.
             req.setRCSGroupName("").setCreateRCSGroup(true)
             resp = request(ActionType.GET_OR_CREATE_CONVERSATION, req.build(), userInitiated = true).typed()

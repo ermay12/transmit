@@ -24,6 +24,9 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import app.transmit.gm.proto.Conversation as GmConversation
@@ -39,8 +42,10 @@ class GmInbox(private val context: Context, private val db: AppDatabase, private
     /** True once paired; until then there is nothing to read. */
     override fun canRead(): Boolean = bridge.isPaired || bridge.state.value is BridgeState.Connected
 
-    /** Emits whenever the cached conversations or messages change. */
-    override val changes: Flow<Unit> = callbackFlow {
+    /** Emits whenever the cached conversations or messages change, or RCS goes on or off ([Conversation.readOnly]). */
+    override val changes: Flow<Unit> = merge(cacheChanges(), bridge.rcsOff.drop(1).map { }).conflate()
+
+    private fun cacheChanges(): Flow<Unit> = callbackFlow {
         val observer = object : InvalidationTracker.Observer(arrayOf("gm_conversations", "gm_messages")) {
             override fun onInvalidated(tables: Set<String>) {
                 trySend(Unit)
@@ -48,7 +53,7 @@ class GmInbox(private val context: Context, private val db: AppDatabase, private
         }
         db.invalidationTracker.addObserver(observer)
         awaitClose { db.invalidationTracker.removeObserver(observer) }
-    }.conflate()
+    }
 
     // ---- conversations -------------------------------------------------------------------------
 
@@ -99,6 +104,7 @@ class GmInbox(private val context: Context, private val db: AppDatabase, private
             rcs = conv.type == ConversationType.RCS,
             archivedOnPhone = conv.status == ConversationStatus.ARCHIVED || conv.status == ConversationStatus.KEEP_ARCHIVED,
             groupPhoto = groupPhoto(conv, recipients),
+            readOnly = bridge.cantSend(conv),
         )
     }
 
@@ -121,6 +127,11 @@ class GmInbox(private val context: Context, private val db: AppDatabase, private
 
     override suspend fun recipientsForThread(threadId: Long): List<String> = withContext(Dispatchers.IO) {
         bridge.conversation(threadId)?.let(GmMapping::recipients).orEmpty()
+    }
+
+    /** With RCS off on the phone, an RCS group or business chat. */
+    override suspend fun readOnly(threadId: Long): Boolean = withContext(Dispatchers.IO) {
+        bridge.conversation(threadId)?.let(bridge::cantSend) == true
     }
 
     /** The conversation with exactly [recipients], created on the phone if needed. Needs a connection. */
